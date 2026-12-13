@@ -1,0 +1,96 @@
+name: Build & Release KalaKampus Desktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Build renderer and Electron main process
+        run: npm run build
+
+      - name: Package desktop installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npx electron-builder --publish never
+
+      - name: List built installers
+        shell: bash
+        run: ls -lh release/
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+            release/*.AppImage
+            release/*.deb
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all built installers
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Show artifacts to publish
+        run: ls -lh artifacts/
+
+      - name: Create GitHub Release and upload installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG_NAME" artifacts/* \
+            --repo "${{ github.repository }}" \
+            --title "KalaKampus $TAG_NAME" \
+            --notes "## KalaKampus $TAG_NAME — Installer Desktop Siap Pakai
+
+          Pilih file sesuai sistem operasi laptop Anda:
+          - **Windows**: \`KalaKampus Setup *.exe\` (installer) atau \`KalaKampus *.exe\` (portable tanpa install)
+          - **macOS**: \`KalaKampus-*.dmg\` (seret ke folder Applications)
+          - **Linux**: \`KalaKampus-*.AppImage\` atau \`kalakampus_*.deb\`
+
+          ### Fitur Utama
+          1. Kalender terintegrasi 2 arah dengan Google Calendar (+ impor/ekspor \`.ics\`)
+          2. AI Lokal pembaca foto jadwal (Ollama Vision + fallback OCR offline Tesseract.js)
+          3. Monitor email masuk & kirim pengingat ke email Outlook kampus (Microsoft Graph OAuth2 & IMAP/SMTP)
+          4. Notifikasi otomatis **Jadwal Hari Ini**, **Jadwal Besok**, pengingat sebelum acara, dan System Tray"

@@ -3,7 +3,11 @@
   "version": "1.0.0",
   "description": "Aplikasi desktop manajemen jadwal kampus dengan integrasi Google Calendar, AI lokal pembaca foto jadwal, monitor & pengingat email Outlook kampus, dan notifikasi jadwal hari ini & besok.",
   "main": "dist-electron/main.js",
-  "author": "syahreza-za",
+  "homepage": "https://github.com/syahreza-za/KalaKampus",
+  "author": {
+    "name": "syahreza-za",
+    "email": "326385303+syahreza-za@users.noreply.github.com"
+  },
   "license": "MIT",
   "scripts": {
     "dev": "vite",
@@ -46,6 +50,7 @@
     "appId": "id.syahreza.kalakampus",
     "productName": "KalaKampus",
     "directories": {
+      "buildResources": "build",
       "output": "release"
     },
     "files": [
@@ -54,12 +59,20 @@
       "package.json"
     ],
     "win": {
+      "icon": "build/icon.png",
       "target": [
         "nsis",
         "portable"
       ]
     },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
     "mac": {
+      "icon": "build/icon.png",
       "target": [
         "dmg",
         "zip"
@@ -67,6 +80,7 @@
       "category": "public.app-category.productivity"
     },
     "linux": {
+      "icon": "build/icon.png",
       "target": [
         "AppImage",
         "deb"
