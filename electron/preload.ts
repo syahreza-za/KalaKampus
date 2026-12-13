@@ -29,6 +29,8 @@ export interface KalaKampusDesktopApi {
     base64DataUrl: string;
     preferredEngine?: 'auto' | 'ollama' | 'tesseract';
     modelOverride?: string;
+    ignoreCrossedOut?: boolean;
+    customHint?: string;
   }) => Promise<AiExtractionResult>;
   extractScheduleFromText: (rawText: string) => Promise<AiExtractionResult>;
 

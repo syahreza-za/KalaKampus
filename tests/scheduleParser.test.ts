@@ -94,4 +94,60 @@ describe('scheduleParser', () => {
     expect(items[1].date).toBe('2026-12-15');
     expect(items[2].date).toBe('2026-12-16');
   });
+
+  it('extracts all non-crossed-out items from structured {transcription, events} JSON and skips crossed-out entries', () => {
+    const structured = JSON.stringify({
+      transcription:
+        '[CORET] Quiz 1 Calculus 30 Oct 2026\nQuiz 2 Calculus 17 Dec 2026\nTest 1 Calculus 18 Dec 2026\nTest 2 Calculus 28 Feb 2027',
+      events: [
+        {
+          title: 'Quiz 1 Calculus',
+          date: '2026-10-30',
+          startTime: '08:00',
+          endTime: '09:30',
+          category: 'ujian',
+          recurrence: 'none',
+          isCrossedOut: true,
+        },
+        {
+          title: 'Quiz 2 Calculus',
+          date: '2026-12-17',
+          startTime: '08:00',
+          endTime: '09:30',
+          category: 'ujian',
+          recurrence: 'none',
+          isCrossedOut: false,
+        },
+        {
+          title: 'Test 1 Calculus',
+          date: '2026-12-18',
+          startTime: '08:00',
+          endTime: '09:30',
+          category: 'ujian',
+          recurrence: 'none',
+          isCrossedOut: false,
+        },
+        {
+          title: 'Test 2 Calculus',
+          date: '2027-02-28',
+          startTime: '08:00',
+          endTime: '09:30',
+          category: 'ujian',
+          recurrence: 'none',
+          isCrossedOut: false,
+        },
+      ],
+    });
+
+    const activeOnly = parseAiJsonResponse(structured, refDate, { ignoreCrossedOut: true });
+    expect(activeOnly).toHaveLength(3);
+    expect(activeOnly.map((e) => e.title)).toEqual([
+      'Quiz 2 Calculus',
+      'Test 1 Calculus',
+      'Test 2 Calculus',
+    ]);
+
+    const includeAll = parseAiJsonResponse(structured, refDate, { ignoreCrossedOut: false });
+    expect(includeAll).toHaveLength(4);
+  });
 });

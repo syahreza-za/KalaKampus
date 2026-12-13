@@ -3,6 +3,7 @@ import { StorageService } from './storageService';
 import { AiExtractionResult, OllamaStatus } from '../shared/types';
 import {
   buildOllamaVisionPrompt,
+  OLLAMA_SCHEDULE_JSON_SCHEMA,
   parseAiJsonResponse,
   parseOcrTextToSchedules,
 } from '../shared/scheduleParser';
@@ -87,10 +88,13 @@ export class LocalAiService {
     base64DataUrl: string;
     preferredEngine?: 'auto' | 'ollama' | 'tesseract';
     modelOverride?: string;
+    ignoreCrossedOut?: boolean;
+    customHint?: string;
   }): Promise<AiExtractionResult> {
     const started = Date.now();
     const settings = this.storage.getSettings().localAi;
     const engineChoice = params.preferredEngine || settings.enginePreference || 'auto';
+    const ignoreCrossedOut = params.ignoreCrossedOut ?? true;
     const warnings: string[] = [];
 
     const rawBase64 = stripDataUrlPrefix(params.base64DataUrl);
@@ -101,8 +105,11 @@ export class LocalAiService {
         const chosenModel = this.pickVisionModel(status, params.modelOverride || settings.ollamaVisionModel);
         if (chosenModel) {
           try {
-            const rawResponse = await this.callOllamaVision(status.endpoint, chosenModel, rawBase64);
-            const items = parseAiJsonResponse(rawResponse, new Date());
+            const rawResponse = await this.callOllamaVision(status.endpoint, chosenModel, rawBase64, {
+              ignoreCrossedOut,
+              customHint: params.customHint,
+            });
+            const items = parseAiJsonResponse(rawResponse, new Date(), { ignoreCrossedOut });
             if (items.length > 0) {
               return {
                 engine: 'ollama-vision',
@@ -114,7 +121,7 @@ export class LocalAiService {
               };
             }
             warnings.push(
-              `Model Ollama "${chosenModel}" tidak menemukan item jadwal terstruktur; beralih ke OCR lokal (Tesseract.js).`
+              `Model Ollama "${chosenModel}" tidak menemukan jadwal aktif (non-coretan); beralih ke OCR lokal (Tesseract.js).`
             );
           } catch (err) {
             warnings.push(`Ollama Vision gagal (${(err as Error).message}); beralih ke OCR lokal (Tesseract.js).`);
@@ -225,28 +232,46 @@ export class LocalAiService {
     return visionModel ? visionModel.name : null;
   }
 
-  private async callOllamaVision(endpoint: string, model: string, rawBase64: string): Promise<string> {
-    const res = await fetch(`${endpoint}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        stream: false,
-        format: 'json',
-        messages: [
-          {
-            role: 'user',
-            content: buildOllamaVisionPrompt(new Date()),
-            images: [rawBase64],
+  private async callOllamaVision(
+    endpoint: string,
+    model: string,
+    rawBase64: string,
+    promptOptions?: { ignoreCrossedOut?: boolean; customHint?: string }
+  ): Promise<string> {
+    const prompt = buildOllamaVisionPrompt(new Date(), promptOptions);
+    const makeRequest = (formatValue: unknown) =>
+      fetch(`${endpoint}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          stream: false,
+          format: formatValue,
+          messages: [
+            {
+              role: 'user',
+              content: prompt,
+              images: [rawBase64],
+            },
+          ],
+          options: {
+            temperature: 0.1,
+            num_ctx: 16384,
+            num_predict: 3072,
           },
-        ],
-        options: {
-          temperature: 0.1,
-          num_ctx: 16384,
-          num_predict: 2048,
-        },
-      }),
-    });
+        }),
+      });
+
+    let res = await makeRequest(OLLAMA_SCHEDULE_JSON_SCHEMA);
+    // Fallback for older Ollama versions that only support format: "json"
+    if (res.status === 400) {
+      const errPreview = await res.text().catch(() => '');
+      if (/format|schema|unmarshal/i.test(errPreview)) {
+        res = await makeRequest('json');
+      } else {
+        throw new Error(`HTTP 400 ${errPreview.slice(0, 180)}`);
+      }
+    }
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
@@ -264,7 +289,7 @@ export class LocalAiService {
       body: JSON.stringify({
         model,
         stream: false,
-        format: 'json',
+        format: OLLAMA_SCHEDULE_JSON_SCHEMA,
         messages: [
           {
             role: 'user',

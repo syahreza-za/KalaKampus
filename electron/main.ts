@@ -302,6 +302,8 @@ function registerIpcHandlers(): void {
         base64DataUrl: string;
         preferredEngine?: 'auto' | 'ollama' | 'tesseract';
         modelOverride?: string;
+        ignoreCrossedOut?: boolean;
+        customHint?: string;
       }
     ) => localAi.extractScheduleFromImage(payload)
   );

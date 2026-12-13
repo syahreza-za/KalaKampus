@@ -91,6 +91,8 @@ export const AiScanView: React.FC<AiScanViewProps> = ({
   const [result, setResult] = useState<AiExtractionResult | null>(null);
   const [items, setItems] = useState<ExtractedScheduleItem[]>([]);
   const [syncToGoogle, setSyncToGoogle] = useState(googleConnected);
+  const [ignoreCrossedOut, setIgnoreCrossedOut] = useState(true);
+  const [customHint, setCustomHint] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -143,7 +145,7 @@ export const AiScanView: React.FC<AiScanViewProps> = ({
     onToast('Contoh foto KRS dimuat. Klik "Scan Jadwal dengan AI Lokal" untuk mencoba.');
   };
 
-  const optimizeImageForLocalVision = (dataUrl: string, maxDim = 1280): Promise<string> =>
+  const optimizeImageForLocalVision = (dataUrl: string, maxDim = 1536): Promise<string> =>
     new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
@@ -164,7 +166,7 @@ export const AiScanView: React.FC<AiScanViewProps> = ({
           return;
         }
         ctx.drawImage(img, 0, 0, targetW, targetH);
-        resolve(canvas.toDataURL('image/jpeg', 0.88));
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
       };
       img.onerror = () => resolve(dataUrl);
       img.src = dataUrl;
@@ -177,11 +179,13 @@ export const AiScanView: React.FC<AiScanViewProps> = ({
     }
     setIsScanning(true);
     try {
-      const optimizedImage = await optimizeImageForLocalVision(imageDataUrl, 1280);
+      const optimizedImage = await optimizeImageForLocalVision(imageDataUrl, 1536);
       const extraction = await desktopApi.extractScheduleFromImage({
         base64DataUrl: optimizedImage,
         preferredEngine: engineChoice,
         modelOverride: selectedModel || undefined,
+        ignoreCrossedOut,
+        customHint: customHint.trim() || undefined,
       });
       setResult(extraction);
       setItems(extraction.items);
@@ -413,6 +417,29 @@ export const AiScanView: React.FC<AiScanViewProps> = ({
                 />
               )}
             </div>
+          </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <input
+              id="ai-ignore-crossed"
+              type="checkbox"
+              checked={ignoreCrossedOut}
+              onChange={(e) => setIgnoreCrossedOut(e.target.checked)}
+            />
+            <span>Abaikan baris yang dicoret / sudah selesai (strikethrough)</span>
+          </label>
+
+          <div>
+            <label className="field-label" htmlFor="ai-custom-hint">
+              Petunjuk Tambahan untuk AI (Opsional)
+            </label>
+            <input
+              id="ai-custom-hint"
+              className="input"
+              placeholder="Contoh: Semua baris adalah jadwal ujian Calculus & OOAD"
+              value={customHint}
+              onChange={(e) => setCustomHint(e.target.value)}
+            />
           </div>
 
           <button

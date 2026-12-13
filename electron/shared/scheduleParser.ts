@@ -210,9 +210,11 @@ function makeItemId(index: number): string {
  */
 export function parseAiJsonResponse(
   rawResponse: string,
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  options?: { ignoreCrossedOut?: boolean }
 ): ExtractedScheduleItem[] {
   if (!rawResponse || !rawResponse.trim()) return [];
+  const ignoreCrossedOut = options?.ignoreCrossedOut ?? true;
 
   // Extract JSON block from markdown code fences or raw text
   let jsonCandidate = rawResponse.trim();
@@ -257,15 +259,22 @@ export function parseAiJsonResponse(
 
   const results: ExtractedScheduleItem[] = [];
   rawList.forEach((entry, idx) => {
+    const isCrossedOut = Boolean(entry.isCrossedOut ?? entry.crossedOut ?? entry.tercoret ?? entry.dicoret);
+    if (ignoreCrossedOut && isCrossedOut) {
+      return;
+    }
+
     const title = String(entry.title ?? entry.nama ?? entry.mata_kuliah ?? entry.subject ?? '').trim();
     if (!title) return;
+    if (ignoreCrossedOut && /^\[?(?:coret|dicoret|strikethrough|cancelled)\]?/i.test(title)) {
+      return;
+    }
 
     const rawDay = String(entry.dayOfWeek ?? entry.day ?? entry.hari ?? '').trim();
     const rawDate = String(entry.date ?? entry.tanggal ?? '').trim();
-    const resolvedDate =
-      parseDateExpression(rawDate, referenceDate) ||
-      (rawDay ? resolveNextWeekdayDate(rawDay, referenceDate) : null) ||
-      formatLocalDateISO(referenceDate);
+    const parsedExplicitDate = parseDateExpression(rawDate, referenceDate);
+    const parsedWeekdayDate = rawDay ? resolveNextWeekdayDate(rawDay, referenceDate) : null;
+    const resolvedDate = parsedExplicitDate || parsedWeekdayDate || formatLocalDateISO(referenceDate);
 
     const startTime = normalizeTimeString(
       String(entry.startTime ?? entry.start_time ?? entry.jam_mulai ?? entry.mulai ?? '08:00'),
@@ -275,7 +284,11 @@ export function parseAiJsonResponse(
     const endTime = endRaw ? normalizeTimeString(endRaw, addMinutesToTime(startTime, 90)) : addMinutesToTime(startTime, 90);
 
     const location = String(entry.location ?? entry.ruang ?? entry.room ?? entry.tempat ?? '').trim();
-    const description = String(entry.description ?? entry.catatan ?? entry.dosen ?? entry.notes ?? '').trim();
+    const rawDescription = String(entry.description ?? entry.catatan ?? entry.dosen ?? entry.notes ?? '').trim();
+    const description =
+      !parsedExplicitDate && !parsedWeekdayDate
+        ? [rawDescription, '(Tanggal belum tertulis di foto — silakan sesuaikan)'].filter(Boolean).join(' ')
+        : rawDescription;
 
     const rawCategory = String(entry.category ?? entry.kategori ?? '').toLowerCase();
     const validCategories: EventCategory[] = ['kuliah', 'tugas', 'ujian', 'organisasi', 'pribadi'];
@@ -436,26 +449,67 @@ export function parseOcrTextToSchedules(
   return items;
 }
 
-export function buildOllamaVisionPrompt(referenceDate: Date = new Date()): string {
+export const OLLAMA_SCHEDULE_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    transcription: {
+      type: 'string',
+      description:
+        'Transkripsi lengkap setiap baris teks yang terlihat di gambar dari atas ke bawah. Beri awalan [CORET] pada baris yang dicoret/digaris tengah.',
+    },
+    events: {
+      type: 'array',
+      description: 'Daftar SEMUA jadwal/ujian/quiz/test/tugas/kuliah dari gambar (satu objek per baris jadwal).',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          date: { type: 'string' },
+          dayOfWeek: { type: 'string' },
+          startTime: { type: 'string' },
+          endTime: { type: 'string' },
+          location: { type: 'string' },
+          description: { type: 'string' },
+          category: { type: 'string', enum: ['kuliah', 'tugas', 'ujian', 'organisasi', 'pribadi'] },
+          recurrence: { type: 'string', enum: ['none', 'weekly', 'daily'] },
+          isCrossedOut: { type: 'boolean' },
+        },
+        required: ['title', 'date', 'startTime', 'endTime', 'category', 'recurrence', 'isCrossedOut'],
+      },
+    },
+  },
+  required: ['transcription', 'events'],
+};
+
+export function buildOllamaVisionPrompt(
+  referenceDate: Date = new Date(),
+  options?: { ignoreCrossedOut?: boolean; customHint?: string }
+): string {
   const todayISO = formatLocalDateISO(referenceDate);
-  return `Kamu adalah asisten ekstraksi jadwal kuliah, ujian, quiz, test, dan kegiatan kampus dari gambar (termasuk foto catatan tulisan tangan, papan tulis, screenshot KRS/SIAKAD, atau poster).
-Tanggal hari ini adalah ${todayISO}.
-Analisis seluruh daftar jadwal/ujian/tugas di gambar dengan teliti dan keluarkan HANYA JSON valid (tanpa teks tambahan di luar JSON) berupa array objek:
-[
-  {
-    "title": "Nama mata kuliah, quiz, test, ujian, atau kegiatan",
-    "date": "YYYY-MM-DD jika ada tanggal spesifik (gunakan tahun ${referenceDate.getFullYear()} atau tahun yang tertulis), atau \"\" jika hanya nama hari",
-    "dayOfWeek": "Senin|Selasa|Rabu|Kamis|Jumat|Sabtu|Minggu jika tertulis",
-    "startTime": "HH:mm 24 jam (jika jam tidak tertulis di gambar, isi \"08:00\")",
-    "endTime": "HH:mm 24 jam (jika jam tidak tertulis di gambar, isi \"09:30\")",
-    "location": "Ruangan/gedung/online jika ada, atau \"\"",
-    "description": "Detail tambahan seperti bab materi, dosen, atau catatan",
-    "category": "kuliah|tugas|ujian|organisasi|pribadi",
-    "recurrence": "weekly jika jadwal kuliah rutin mingguan, atau none jika ujian/quiz/acara satu kali",
-    "confidence": 0.9
+  const ignoreCrossedOut = options?.ignoreCrossedOut ?? true;
+  const customHint = options?.customHint?.trim();
+
+  return `Kamu adalah asisten ekstraksi jadwal kuliah, ujian, quiz, test, dan kegiatan kampus dari gambar (catatan tulisan tangan, papan tulis, screenshot KRS/SIAKAD, atau poster).
+Tanggal hari ini: ${todayISO}.
+
+TUGAS WAJIB (2 LANGKAH):
+1. Pada field "transcription", baca dan tulis ulang SEMUA baris teks di gambar dari baris paling atas sampai baris paling bawah tanpa melewatkan satu pun. Perhatikan garis coretan (strikethrough): jika sebuah baris dicoret/digaris tengah, tandai dengan [CORET].
+2. Pada field "events", masukkan SEMUA item jadwal/kuliah/ujian/quiz/test/tugas yang ada di gambar sebagai ARRAY lengkap (JANGAN hanya 1 item — masukkan setiap baris jadwal menjadi 1 elemen array!).
+
+ATURAN PENTING:
+- Periksa garis coretan (strikethrough) dengan sangat teliti: set "isCrossedOut": true untuk baris yang dicoret/sudah selesai, dan "isCrossedOut": false untuk baris yang TIDAK dicoret.${
+    ignoreCrossedOut
+      ? '\n- Fokuskan ekstraksi pada baris yang TIDAK dicoret ("isCrossedOut": false). Jangan mengambil baris yang dicoret sebagai jadwal aktif.'
+      : ''
   }
-]
-Jika sebuah baris adalah Quiz/Test/Ujian/Deadline yang hanya mencantumkan tanggal tanpa jam, TETAP ekstrak ke dalam array JSON.`;
+- Jika sebuah baris jadwal (misalnya Quiz, Test, UTS, UAS, Final Exam) hanya mencantumkan tanggal tanpa jam, TETAP masukkan ke "events" dengan "startTime": "08:00", "endTime": "09:30", dan "category": "ujian".
+- Jika sebuah baris jadwal belum memiliki tanggal maupun jam (misalnya "Quiz 3 Calculus" atau "Final Exam"), TETAP masukkan ke "events" dengan "date": "" agar tidak hilang.
+- Format "date" wajib "YYYY-MM-DD" (jika ada tanggal) atau "" (jika tidak ada). Format jam "HH:mm" 24 jam.
+- Gunakan "recurrence": "weekly" untuk jadwal kuliah rutin mingguan, dan "none" untuk ujian/quiz/test/deadline satu kali.${
+    customHint ? `\n- Petunjuk tambahan dari pengguna: ${customHint}` : ''
+  }
+
+Keluarkan HANYA objek JSON valid dengan struktur {"transcription": "...", "events": [ ... ]}.`;
 }
 
 export const OLLAMA_VISION_SCHEDULE_PROMPT = buildOllamaVisionPrompt();
