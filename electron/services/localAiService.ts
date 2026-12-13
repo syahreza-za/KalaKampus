@@ -2,7 +2,7 @@ import Tesseract from 'tesseract.js';
 import { StorageService } from './storageService';
 import { AiExtractionResult, OllamaStatus } from '../shared/types';
 import {
-  OLLAMA_VISION_SCHEDULE_PROMPT,
+  buildOllamaVisionPrompt,
   parseAiJsonResponse,
   parseOcrTextToSchedules,
 } from '../shared/scheduleParser';
@@ -236,19 +236,21 @@ export class LocalAiService {
         messages: [
           {
             role: 'user',
-            content: OLLAMA_VISION_SCHEDULE_PROMPT,
+            content: buildOllamaVisionPrompt(new Date()),
             images: [rawBase64],
           },
         ],
         options: {
           temperature: 0.1,
+          num_ctx: 16384,
+          num_predict: 2048,
         },
       }),
     });
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
-      throw new Error(`HTTP ${res.status} ${errBody.slice(0, 140)}`);
+      throw new Error(`HTTP ${res.status} ${errBody.slice(0, 180)}`);
     }
 
     const payload = (await res.json()) as { message?: { content?: string } };
@@ -266,10 +268,14 @@ export class LocalAiService {
         messages: [
           {
             role: 'user',
-            content: `${OLLAMA_VISION_SCHEDULE_PROMPT}\n\nBerikut teks jadwal / email kampus yang perlu diekstrak:\n"""\n${text}\n"""`,
+            content: `${buildOllamaVisionPrompt(new Date())}\n\nBerikut teks jadwal / email kampus yang perlu diekstrak:\n"""\n${text}\n"""`,
           },
         ],
-        options: { temperature: 0.1 },
+        options: {
+          temperature: 0.1,
+          num_ctx: 8192,
+          num_predict: 2048,
+        },
       }),
     });
 

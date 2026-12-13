@@ -143,6 +143,33 @@ export const AiScanView: React.FC<AiScanViewProps> = ({
     onToast('Contoh foto KRS dimuat. Klik "Scan Jadwal dengan AI Lokal" untuk mencoba.');
   };
 
+  const optimizeImageForLocalVision = (dataUrl: string, maxDim = 1280): Promise<string> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const largest = Math.max(img.width, img.height);
+        if (largest <= maxDim) {
+          resolve(dataUrl);
+          return;
+        }
+        const scale = maxDim / largest;
+        const targetW = Math.round(img.width * scale);
+        const targetH = Math.round(img.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        resolve(canvas.toDataURL('image/jpeg', 0.88));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+
   const handleRunScan = async () => {
     if (!imageDataUrl) {
       onToast('Pilih atau tempel foto jadwal terlebih dahulu.', true);
@@ -150,8 +177,9 @@ export const AiScanView: React.FC<AiScanViewProps> = ({
     }
     setIsScanning(true);
     try {
+      const optimizedImage = await optimizeImageForLocalVision(imageDataUrl, 1280);
       const extraction = await desktopApi.extractScheduleFromImage({
-        base64DataUrl: imageDataUrl,
+        base64DataUrl: optimizedImage,
         preferredEngine: engineChoice,
         modelOverride: selectedModel || undefined,
       });

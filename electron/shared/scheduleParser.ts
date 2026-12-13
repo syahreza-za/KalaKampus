@@ -436,20 +436,26 @@ export function parseOcrTextToSchedules(
   return items;
 }
 
-export const OLLAMA_VISION_SCHEDULE_PROMPT = `Kamu adalah asisten ekstraksi jadwal kuliah dan kegiatan kampus dari gambar (foto papan tulis, screenshot KRS/SIAKAD, poster seminar, catatan jadwal, atau chat).
-Analisis gambar ini dengan teliti dan keluarkan HANYA JSON valid (tanpa teks tambahan di luar JSON) berupa array objek dengan struktur persis berikut:
+export function buildOllamaVisionPrompt(referenceDate: Date = new Date()): string {
+  const todayISO = formatLocalDateISO(referenceDate);
+  return `Kamu adalah asisten ekstraksi jadwal kuliah, ujian, quiz, test, dan kegiatan kampus dari gambar (termasuk foto catatan tulisan tangan, papan tulis, screenshot KRS/SIAKAD, atau poster).
+Tanggal hari ini adalah ${todayISO}.
+Analisis seluruh daftar jadwal/ujian/tugas di gambar dengan teliti dan keluarkan HANYA JSON valid (tanpa teks tambahan di luar JSON) berupa array objek:
 [
   {
-    "title": "Nama mata kuliah atau kegiatan",
-    "date": "YYYY-MM-DD jika tanggal spesifik tertulis di gambar, atau kosong string \"\" jika hanya tertulis nama hari",
+    "title": "Nama mata kuliah, quiz, test, ujian, atau kegiatan",
+    "date": "YYYY-MM-DD jika ada tanggal spesifik (gunakan tahun ${referenceDate.getFullYear()} atau tahun yang tertulis), atau \"\" jika hanya nama hari",
     "dayOfWeek": "Senin|Selasa|Rabu|Kamis|Jumat|Sabtu|Minggu jika tertulis",
-    "startTime": "HH:mm format 24 jam",
-    "endTime": "HH:mm format 24 jam",
-    "location": "Nama ruangan, gedung, lab, atau platform online (jika ada)",
-    "description": "Nama dosen, kode mata kuliah, SKS, atau detail penting lain",
+    "startTime": "HH:mm 24 jam (jika jam tidak tertulis di gambar, isi \"08:00\")",
+    "endTime": "HH:mm 24 jam (jika jam tidak tertulis di gambar, isi \"09:30\")",
+    "location": "Ruangan/gedung/online jika ada, atau \"\"",
+    "description": "Detail tambahan seperti bab materi, dosen, atau catatan",
     "category": "kuliah|tugas|ujian|organisasi|pribadi",
-    "recurrence": "weekly jika ini jadwal rutin mingguan seperti jadwal kuliah/KRS, atau none jika acara satu kali",
-    "confidence": 0.95
+    "recurrence": "weekly jika jadwal kuliah rutin mingguan, atau none jika ujian/quiz/acara satu kali",
+    "confidence": 0.9
   }
 ]
-Pastikan semua baris jadwal di dalam gambar masuk ke array JSON.`;
+Jika sebuah baris adalah Quiz/Test/Ujian/Deadline yang hanya mencantumkan tanggal tanpa jam, TETAP ekstrak ke dalam array JSON.`;
+}
+
+export const OLLAMA_VISION_SCHEDULE_PROMPT = buildOllamaVisionPrompt();
