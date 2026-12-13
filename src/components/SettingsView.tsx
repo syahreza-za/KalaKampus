@@ -19,6 +19,7 @@ interface SettingsViewProps {
   onSaveSettings: (partial: Partial<AppSettings>) => Promise<void>;
   onConnectGoogle: () => Promise<void>;
   onDisconnectGoogle: () => Promise<void>;
+  onConnectOutlookWebSession: () => Promise<void>;
   onConnectOutlookGraph: () => Promise<void>;
   onDisconnectOutlook: () => Promise<void>;
   onCheckOllama: (endpointOverride?: string) => Promise<void>;
@@ -32,6 +33,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSaveSettings,
   onConnectGoogle,
   onDisconnectGoogle,
+  onConnectOutlookWebSession,
   onConnectOutlookGraph,
   onDisconnectOutlook,
   onCheckOllama,
@@ -87,6 +89,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const handleConnectOutlookWebClick = async () => {
+    await handleSaveAll();
+    setConnectingOutlook(true);
+    try {
+      await onConnectOutlookWebSession();
+    } finally {
+      setConnectingOutlook(false);
+    }
+  };
+
   return (
     <form onSubmit={handleSaveAll} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -109,9 +121,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <div className="panel-body form-stack">
             <div className="info-callout">
-              Buat kredensial <strong>OAuth 2.0 Client ID (Desktop App)</strong> di Google Cloud Console lalu aktifkan{' '}
-              <strong>Google Calendar API</strong>. KalaKampus memakai loopback lokal{' '}
-              <span className="code-inline">http://127.0.0.1</span> secara aman.
+              Aktifkan <strong>Google Calendar API</strong> (dan <strong>Gmail API</strong> agar bisa mengirim pengingat jadwal ke email Outlook kampus) di Google Cloud Console.
+              <br />
+              <strong>Penting (jika muncul Error 403 access_denied):</strong> buka <em>Google Auth Platform → Audience → Test users</em>, lalu tambahkan alamat Gmail Anda.
             </div>
 
             <div>
@@ -336,12 +348,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={(e) =>
                     setDraft({
                       ...draft,
-                      outlook: { ...draft.outlook, mode: e.target.value as 'graph' | 'imap-smtp' },
+                      outlook: { ...draft.outlook, mode: e.target.value as 'web-session' | 'graph' | 'imap-smtp' },
                     })
                   }
                 >
-                  <option value="graph">Microsoft Graph OAuth2 (Disarankan u/ MFA Kampus)</option>
+                  <option value="web-session">Login Outlook Web Kampus — Tanpa Admin Entra (Disarankan)</option>
                   <option value="imap-smtp">IMAP + SMTP Langsung (App Password)</option>
+                  <option value="graph">Microsoft Graph OAuth2 (Butuh Entra App Registration)</option>
                 </select>
               </div>
               <div>
@@ -364,7 +377,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            {draft.outlook.mode === 'graph' ? (
+            {draft.outlook.mode === 'web-session' ? (
+              <>
+                <div className="info-callout">
+                  <strong>Tidak perlu akses Administrator Entra ID kampus!</strong> Klik tombol di bawah untuk login langsung ke{' '}
+                  <span className="code-inline">outlook.office.com</span> (mendukung SSO &amp; MFA kampus). KalaKampus memantau
+                  email masuk dari sesi Anda secara otomatis, dan mengirim pengingat jadwal ke alamat Outlook kampus Anda lewat
+                  akun Google (Gmail API) yang terhubung.
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {outlookConnected ? (
+                    <>
+                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                        Sesi aktif: <strong>{draft.outlook.connectedAccount || draft.outlook.campusEmail || 'Outlook Web'}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={connectingOutlook}
+                        onClick={handleConnectOutlookWebClick}
+                      >
+                        Login Ulang
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => void onDisconnectOutlook()}
+                      >
+                        <Unlink size={14} /> Putuskan
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      id="btn-connect-outlook-web"
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={connectingOutlook}
+                      onClick={handleConnectOutlookWebClick}
+                    >
+                      <Link2 size={14} />{' '}
+                      {connectingOutlook ? 'Menunggu Login Outlook...' : 'Login Outlook Kampus (Tanpa Admin)'}
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : draft.outlook.mode === 'graph' ? (
               <>
                 <div className="form-grid-2">
                   <div>

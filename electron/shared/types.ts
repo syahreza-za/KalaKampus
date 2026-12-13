@@ -78,7 +78,7 @@ export interface OutlookEmailMessage {
   isImportant: boolean;
   matchedKeywords: string[];
   webLink?: string;
-  source: 'graph' | 'imap' | 'demo';
+  source: 'web-session' | 'graph' | 'imap' | 'demo';
 }
 
 export type NotificationKind = 'today-briefing' | 'tomorrow-briefing' | 'pre-event' | 'outlook-email' | 'system';
@@ -116,7 +116,9 @@ export interface LocalAiSettings {
 }
 
 export interface OutlookSettings {
-  mode: 'graph' | 'imap-smtp';
+  mode: 'web-session' | 'graph' | 'imap-smtp';
+  /** True once user signed in to Outlook Web inside Electron without needing Entra Admin */
+  webSessionConnected?: boolean;
   /** Microsoft Entra ID / Azure App Registration client ID (public client / device code) */
   graphClientId: string;
   /** 'organizations', 'common', or specific university tenant ID */
@@ -224,7 +226,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     ocrLanguage: 'ind+eng',
   },
   outlook: {
-    mode: 'graph',
+    mode: 'web-session',
+    webSessionConnected: false,
     graphClientId: '',
     graphTenantId: 'organizations',
     campusEmail: '',

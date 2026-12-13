@@ -32,6 +32,13 @@ export interface KalaKampusDesktopApi {
   }) => Promise<AiExtractionResult>;
   extractScheduleFromText: (rawText: string) => Promise<AiExtractionResult>;
 
+  connectOutlookWebSession: () => Promise<{
+    connected: boolean;
+    accountEmail?: string;
+    emails: OutlookEmailMessage[];
+    settings: AppSettings;
+  }>;
+  openOutlookWebWindow: () => Promise<boolean>;
   connectOutlookGraph: () => Promise<{ connected: boolean; accountEmail: string; settings: AppSettings }>;
   disconnectOutlook: () => Promise<{ connected: boolean; settings: AppSettings }>;
   fetchOutlookInbox: () => Promise<{
@@ -43,7 +50,7 @@ export interface KalaKampusDesktopApi {
   sendOutlookDigest: (
     kind: 'today-briefing' | 'tomorrow-briefing',
     toAddress?: string
-  ) => Promise<{ delivered: boolean; recipient: string; method: 'graph' | 'smtp' }>;
+  ) => Promise<{ delivered: boolean; recipient: string; method: 'gmail' | 'graph' | 'smtp' }>;
 
   listNotifications: () => Promise<NotificationLogEntry[]>;
   markAllNotificationsRead: () => Promise<NotificationLogEntry[]>;
@@ -77,6 +84,8 @@ const api: KalaKampusDesktopApi = {
   extractScheduleFromImage: (payload) => ipcRenderer.invoke('ai:extractFromImage', payload),
   extractScheduleFromText: (rawText) => ipcRenderer.invoke('ai:extractFromText', rawText),
 
+  connectOutlookWebSession: () => ipcRenderer.invoke('outlook:connectWebSession'),
+  openOutlookWebWindow: () => ipcRenderer.invoke('outlook:openWebWindow'),
   connectOutlookGraph: () => ipcRenderer.invoke('outlook:connectGraph'),
   disconnectOutlook: () => ipcRenderer.invoke('outlook:disconnect'),
   fetchOutlookInbox: () => ipcRenderer.invoke('outlook:fetchInbox'),

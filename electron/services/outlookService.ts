@@ -6,21 +6,94 @@ import { DeviceCodePrompt, OutlookEmailMessage } from '../shared/types';
 
 const GRAPH_SCOPES = 'offline_access Mail.Read Mail.Send User.Read';
 
+export interface OutlookWebSessionProvider {
+  openInteractiveLogin: (
+    keywords: string[],
+    onDetectedInbox?: (payload: { accountEmail?: string; emails: OutlookEmailMessage[] }) => void
+  ) => Promise<{ connected: boolean; accountEmail?: string; emails: OutlookEmailMessage[] }>;
+  pollInboxSilently: (keywords: string[]) => Promise<{
+    sessionValid: boolean;
+    accountEmail?: string;
+    emails: OutlookEmailMessage[];
+  }>;
+  openOutlookWebWindow: () => void;
+  clearSession: () => Promise<void>;
+}
+
+export type GmailDigestSender = (params: {
+  toAddress: string;
+  subject: string;
+  text: string;
+  html: string;
+}) => Promise<{ delivered: boolean; recipient: string }>;
+
 export class OutlookCampusService {
   private readonly storage: StorageService;
+  private readonly webSession?: OutlookWebSessionProvider;
+  private readonly gmailSender?: GmailDigestSender;
   private activePollAbort?: AbortController;
 
-  constructor(storage: StorageService) {
+  constructor(
+    storage: StorageService,
+    options?: {
+      webSession?: OutlookWebSessionProvider;
+      gmailSender?: GmailDigestSender;
+    }
+  ) {
     this.storage = storage;
+    this.webSession = options?.webSession;
+    this.gmailSender = options?.gmailSender;
   }
 
   isConnected(): boolean {
     const cfg = this.storage.getSettings().outlook;
+    if (cfg.mode === 'web-session') {
+      return Boolean(cfg.webSessionConnected);
+    }
     if (cfg.mode === 'graph') {
       const tokens = this.storage.getOutlookTokens();
       return Boolean(tokens?.access_token);
     }
     return Boolean(cfg.imapUser && cfg.imapPassword);
+  }
+
+  /**
+   * Opens Outlook Web inside Electron so any student can log in with campus SSO/MFA
+   * without needing Entra ID administrator access.
+   */
+  async connectWithWebSession(): Promise<{ connected: boolean; accountEmail?: string; emails: OutlookEmailMessage[] }> {
+    if (!this.webSession) {
+      throw new Error('Mode Login Outlook Web hanya tersedia di aplikasi Desktop Electron.');
+    }
+    const keywords = this.storage.getSettings().outlook.importantKeywords;
+    const res = await this.webSession.openInteractiveLogin(keywords);
+    if (!res.connected) {
+      return { connected: false, emails: this.storage.getEmails() };
+    }
+
+    if (res.emails.length > 0) {
+      this.storage.setEmails(res.emails);
+      this.storage.addSeenEmailIds(res.emails.map((m) => m.id));
+    }
+
+    const current = this.storage.getSettings();
+    const detectedEmail = res.accountEmail || current.outlook.campusEmail || 'Outlook Web Kampus';
+    this.storage.updateSettings({
+      outlook: {
+        ...current.outlook,
+        mode: 'web-session',
+        webSessionConnected: true,
+        connectedAccount: detectedEmail,
+        campusEmail: current.outlook.campusEmail || res.accountEmail || '',
+        lastCheckedAt: new Date().toISOString(),
+      },
+    });
+
+    return { connected: true, accountEmail: detectedEmail, emails: this.storage.getEmails() };
+  }
+
+  openWebWindow(): void {
+    this.webSession?.openOutlookWebWindow();
   }
 
   /**
@@ -131,10 +204,12 @@ export class OutlookCampusService {
   disconnect(): void {
     this.activePollAbort?.abort();
     this.storage.setOutlookTokens(undefined);
+    void this.webSession?.clearSession();
     const current = this.storage.getSettings();
     this.storage.updateSettings({
       outlook: {
         ...current.outlook,
+        webSessionConnected: false,
         connectedAccount: undefined,
       },
     });
@@ -202,7 +277,7 @@ export class OutlookCampusService {
   }
 
   /**
-   * Fetches latest campus Outlook emails (via Microsoft Graph OR IMAP) and returns newly arrived ones.
+   * Fetches latest campus Outlook emails (via Web Session, Microsoft Graph, OR IMAP) and returns newly arrived ones.
    */
   async fetchInbox(): Promise<{ emails: OutlookEmailMessage[]; newlyArrived: OutlookEmailMessage[] }> {
     const cfg = this.storage.getSettings().outlook;
@@ -210,12 +285,33 @@ export class OutlookCampusService {
       return { emails: this.storage.getEmails(), newlyArrived: [] };
     }
 
-    const fetched = cfg.mode === 'graph' ? await this.fetchInboxViaGraph() : await this.fetchInboxViaImap();
+    let fetched: OutlookEmailMessage[];
+    if (cfg.mode === 'web-session') {
+      if (!this.webSession) {
+        return { emails: this.storage.getEmails(), newlyArrived: [] };
+      }
+      const polled = await this.webSession.pollInboxSilently(cfg.importantKeywords);
+      if (!polled.sessionValid) {
+        const current = this.storage.getSettings();
+        this.storage.updateSettings({
+          outlook: { ...current.outlook, webSessionConnected: false },
+        });
+        throw new Error('Sesi Outlook Web kampus telah kedaluwarsa. Klik "Login Outlook Kampus" untuk masuk kembali.');
+      }
+      fetched = polled.emails;
+    } else if (cfg.mode === 'graph') {
+      fetched = await this.fetchInboxViaGraph();
+    } else {
+      fetched = await this.fetchInboxViaImap();
+    }
+
     const seen = this.storage.getSeenEmailIds();
     const newlyArrived = fetched.filter((m) => !seen.has(m.id));
 
-    this.storage.setEmails(fetched);
-    this.storage.addSeenEmailIds(fetched.map((m) => m.id));
+    if (fetched.length > 0) {
+      this.storage.setEmails(fetched);
+      this.storage.addSeenEmailIds(fetched.map((m) => m.id));
+    }
 
     const current = this.storage.getSettings();
     this.storage.updateSettings({
@@ -225,7 +321,7 @@ export class OutlookCampusService {
       },
     });
 
-    return { emails: fetched, newlyArrived };
+    return { emails: this.storage.getEmails(), newlyArrived };
   }
 
   private async fetchInboxViaGraph(): Promise<OutlookEmailMessage[]> {
@@ -346,11 +442,26 @@ export class OutlookCampusService {
     subject: string;
     text: string;
     html: string;
-  }): Promise<{ delivered: boolean; recipient: string; method: 'graph' | 'smtp' }> {
+  }): Promise<{ delivered: boolean; recipient: string; method: 'gmail' | 'graph' | 'smtp' }> {
     const cfg = this.storage.getSettings().outlook;
     const recipient = (params.toAddress || cfg.campusEmail || cfg.connectedAccount || cfg.imapUser || '').trim();
-    if (!recipient) {
-      throw new Error('Alamat email Outlook kampus tujuan belum diatur di Pengaturan.');
+    if (!recipient || !recipient.includes('@')) {
+      throw new Error('Alamat email Outlook kampus tujuan (misal nama@kampus.ac.id) belum diisi di Pengaturan.');
+    }
+
+    if (cfg.mode === 'web-session') {
+      if (this.gmailSender) {
+        const res = await this.gmailSender({
+          toAddress: recipient,
+          subject: params.subject,
+          text: params.text,
+          html: params.html,
+        });
+        return { delivered: res.delivered, recipient: res.recipient, method: 'gmail' };
+      }
+      throw new Error(
+        'Untuk mengirim pengingat jadwal ke email Outlook kampus tanpa Admin Entra, hubungkan akun Google Anda di Pengaturan (sekalian untuk Google Calendar).'
+      );
     }
 
     if (cfg.mode === 'graph') {

@@ -9,6 +9,7 @@ const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/calendar.readonly',
   'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/gmail.send',
 ];
 
 export class GoogleCalendarService {
@@ -334,6 +335,59 @@ export class GoogleCalendarService {
     });
 
     return { pulled, pushed, updated, errors, syncedAt };
+  }
+
+  /**
+   * Sends a schedule notification email (e.g. to the student's campus Outlook address)
+   * using the already connected Google account via Gmail API — zero campus Entra admin required!
+   */
+  async sendEmailViaGmail(params: {
+    toAddress: string;
+    subject: string;
+    text: string;
+    html: string;
+  }): Promise<{ delivered: boolean; recipient: string }> {
+    if (!this.isConnected()) {
+      throw new Error('Akun Google belum terhubung. Hubungkan Google di Pengaturan untuk mengirim pengingat email.');
+    }
+    const auth = this.createOAuthClient();
+    const gmail = google.gmail({ version: 'v1', auth });
+    const boundary = `kalakampus_${Date.now()}`;
+    const encodedSubject = `=?UTF-8?B?${Buffer.from(params.subject, 'utf-8').toString('base64')}?=`;
+
+    const mimeLines = [
+      `To: ${params.toAddress}`,
+      `Subject: ${encodedSubject}`,
+      'MIME-Version: 1.0',
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      Buffer.from(params.text, 'utf-8').toString('base64'),
+      '',
+      `--${boundary}`,
+      'Content-Type: text/html; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      Buffer.from(params.html, 'utf-8').toString('base64'),
+      '',
+      `--${boundary}--`,
+    ];
+
+    const raw = Buffer.from(mimeLines.join('\r\n'), 'utf-8')
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+
+    await gmail.users.messages.send({
+      userId: 'me',
+      requestBody: { raw },
+    });
+
+    return { delivered: true, recipient: params.toAddress };
   }
 
   /**

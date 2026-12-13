@@ -23,6 +23,8 @@ interface OutlookViewProps {
   campusEmail: string;
   lastCheckedAt?: string;
   deviceCodePrompt: DeviceCodePrompt | null;
+  onConnectOutlookWeb: () => Promise<void>;
+  onOpenOutlookWeb: () => void;
   onRefreshInbox: () => Promise<void>;
   onMarkRead: (emailId: string) => void;
   onSendDigest: (kind: 'today-briefing' | 'tomorrow-briefing') => Promise<void>;
@@ -39,6 +41,8 @@ export const OutlookView: React.FC<OutlookViewProps> = ({
   campusEmail,
   lastCheckedAt,
   deviceCodePrompt,
+  onConnectOutlookWeb,
+  onOpenOutlookWeb,
   onRefreshInbox,
   onMarkRead,
   onSendDigest,
@@ -50,6 +54,7 @@ export const OutlookView: React.FC<OutlookViewProps> = ({
   const [selectedId, setSelectedId] = useState<string>(emails[0]?.id || '');
   const [filterMode, setFilterMode] = useState<'all' | 'important' | 'unread'>('all');
   const [refreshing, setRefreshing] = useState(false);
+  const [connectingWeb, setConnectingWeb] = useState(false);
   const [sendingKind, setSendingKind] = useState<'today-briefing' | 'tomorrow-briefing' | null>(null);
   const [extracting, setExtracting] = useState(false);
 
@@ -159,8 +164,8 @@ export const OutlookView: React.FC<OutlookViewProps> = ({
               <Mail size={17} style={{ color: 'var(--accent-primary)' }} />
               <strong style={{ fontSize: 14.5 }}>
                 {outlookConnected
-                  ? `Terhubung: ${connectedAccount || campusEmail}`
-                  : 'Mode Pratinjau Outlook Kampus (Belum Terhubung Akun Live)'}
+                  ? `Terhubung: ${connectedAccount || campusEmail || 'Outlook Web Kampus'}`
+                  : 'Outlook Kampus Belum Terhubung — Login Langsung Tanpa Admin Entra'}
               </strong>
             </div>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 3 }}>
@@ -170,6 +175,29 @@ export const OutlookView: React.FC<OutlookViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {!outlookConnected ? (
+              <button
+                id="btn-outlook-login-direct"
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={connectingWeb}
+                onClick={async () => {
+                  setConnectingWeb(true);
+                  try {
+                    await onConnectOutlookWeb();
+                  } finally {
+                    setConnectingWeb(false);
+                  }
+                }}
+              >
+                <Mail size={14} /> {connectingWeb ? 'Menunggu Login...' : 'Login Outlook Kampus (Tanpa Admin)'}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-sm" onClick={onOpenOutlookWeb}>
+                <ExternalLink size={14} /> Buka Outlook Web
+              </button>
+            )}
+
             <button
               id="btn-outlook-refresh"
               type="button"
@@ -193,7 +221,7 @@ export const OutlookView: React.FC<OutlookViewProps> = ({
             <button
               id="btn-outlook-send-tomorrow"
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-sm"
               disabled={sendingKind !== null}
               onClick={() => handleSendDigestClick('tomorrow-briefing')}
             >

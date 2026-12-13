@@ -15,6 +15,7 @@ import { StorageService } from './services/storageService';
 import { GoogleCalendarService } from './services/googleCalendar';
 import { LocalAiService } from './services/localAiService';
 import { OutlookCampusService } from './services/outlookService';
+import { OutlookWebSessionService } from './services/outlookWebSession';
 import { NotificationScheduler } from './services/notificationScheduler';
 import { AppSettings, ScheduleEvent } from './shared/types';
 import { buildScheduleDigest } from './shared/digestBuilder';
@@ -26,6 +27,7 @@ let isQuitting = false;
 let storage: StorageService;
 let googleCalendar: GoogleCalendarService;
 let localAi: LocalAiService;
+let outlookWebSession: OutlookWebSessionService;
 let outlookService: OutlookCampusService;
 let scheduler: NotificationScheduler;
 
@@ -294,6 +296,21 @@ function registerIpcHandlers(): void {
   ipcMain.handle('ai:extractFromText', (_e, rawText: string) => localAi.extractScheduleFromText(rawText));
 
   // --- Campus Outlook Email ---
+  ipcMain.handle('outlook:connectWebSession', async () => {
+    const res = await outlookService.connectWithWebSession();
+    return {
+      connected: res.connected,
+      accountEmail: res.accountEmail,
+      emails: res.emails,
+      settings: storage.getSettings(),
+    };
+  });
+
+  ipcMain.handle('outlook:openWebWindow', () => {
+    outlookService.openWebWindow();
+    return true;
+  });
+
   ipcMain.handle('outlook:connectGraph', async () => {
     const result = await outlookService.startMicrosoftDeviceCodeFlow((prompt) => {
       mainWindow?.webContents.send('outlook:deviceCode', prompt);
@@ -369,7 +386,11 @@ app.whenReady().then(() => {
   storage = new StorageService(dataDir);
   googleCalendar = new GoogleCalendarService(storage, (url) => shell.openExternal(url));
   localAi = new LocalAiService(storage);
-  outlookService = new OutlookCampusService(storage);
+  outlookWebSession = new OutlookWebSessionService();
+  outlookService = new OutlookCampusService(storage, {
+    webSession: outlookWebSession,
+    gmailSender: (payload) => googleCalendar.sendEmailViaGmail(payload),
+  });
   scheduler = new NotificationScheduler(storage, outlookService, {
     showDesktopNotification,
     onLogAdded: (entry) => {
@@ -406,6 +427,7 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   isQuitting = true;
   scheduler?.stop();
+  outlookWebSession?.destroy();
 });
 
 app.on('window-all-closed', () => {

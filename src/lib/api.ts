@@ -283,6 +283,13 @@ function createWebFallbackApi(): KalaKampusDesktopApi {
         durationMs: Date.now() - started,
       };
     },
+    async connectOutlookWebSession() {
+      throw new Error('Login Outlook Web Kampus berjalan di aplikasi Desktop Electron.');
+    },
+    async openOutlookWebWindow() {
+      window.open('https://outlook.office.com/mail/', '_blank', 'noopener,noreferrer');
+      return true;
+    },
     async connectOutlookGraph() {
       throw new Error('Autentikasi Microsoft Graph Outlook berjalan di aplikasi Desktop Electron.');
     },

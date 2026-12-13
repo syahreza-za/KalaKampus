@@ -59,19 +59,21 @@ npm test
 
 ## Panduan Konfigurasi Integrasi
 
-### 1. Google Calendar OAuth2 (Desktop)
-1. Buka [Google Cloud Console](https://console.cloud.google.com/), buat proyek baru, lalu aktifkan **Google Calendar API**.
-2. Di menu **APIs & Services → Credentials**, buat **OAuth 2.0 Client ID** dengan tipe **Desktop app**.
-3. Salin **Client ID** dan **Client Secret** ke tab **Pengaturan → 1. Integrasi Google Calendar** di KalaKampus, lalu klik **Hubungkan Google Calendar**.
+### 1. Google Calendar OAuth2 (Desktop) + Gmail Pengingat
+1. Buka [Google Cloud Console](https://console.cloud.google.com/), buat/pilih proyek, lalu aktifkan **Google Calendar API** dan **Gmail API**.
+2. Buka **Google Auth Platform → Audience** (atau **OAuth consent screen**), lalu di bagian **Test users** klik **+ Add users** dan tambahkan alamat Gmail Anda (wajib agar tidak muncul `Error 403: access_denied`).
+3. Di menu **APIs & Services → Credentials**, buat **OAuth 2.0 Client ID** dengan tipe **Desktop app**.
+4. Salin **Client ID** dan **Client Secret** ke tab **Pengaturan → 1. Integrasi Google Calendar** di KalaKampus, lalu klik **Hubungkan Google Calendar**.
 
-### 2. Email Outlook Kampus (Microsoft 365 / Office 365)
-- **Cara A — Microsoft Graph Device Code (Disarankan untuk MFA Kampus)**:
-  1. Buka [Microsoft Entra / Azure Portal](https://portal.azure.com/) → **App registrations → New registration**.
-  2. Aktifkan **Allow public client flows = Yes** pada tab Authentication.
-  3. Tambahkan izin delegated Microsoft Graph: `Mail.Read`, `Mail.Send`, `User.Read`, `offline_access`.
-  4. Masukkan **Application (Client) ID** dan **Tenant ID** (`organizations` atau tenant kampus) di menu **Pengaturan → 3. Email Outlook Kampus**, lalu klik **Login Outlook Kampus (Device Code)**.
+### 2. Email Outlook Kampus (Tanpa Perlu Administrator Entra ID!)
+- **Cara A — Login Outlook Web Kampus (Disarankan — Tanpa Admin Entra)**:
+  1. Buka tab **Outlook Kampus** atau **Pengaturan → 3. Email Outlook Kampus**, pastikan metode adalah **Login Outlook Web Kampus — Tanpa Admin Entra**.
+  2. Isi alamat email Outlook kampus Anda (misalnya `nama@mahasiswa.kampus.ac.id`), lalu klik **Login Outlook Kampus (Tanpa Admin)**.
+  3. Login seperti biasa dengan akun kampus + SSO/MFA di jendela Outlook yang muncul. Sesi akan tersimpan lokal untuk memantau email masuk & memunculkan notifikasi desktop, sementara pengingat jadwal harian/besok dikirim ke email kampus Anda melalui akun Google (Gmail API) yang terhubung.
 - **Cara B — IMAP + SMTP**:
-  Pilih metode **IMAP + SMTP Langsung** di Pengaturan, lalu masukkan email kampus dan App Password Anda.
+  Pilih metode **IMAP + SMTP Langsung** di Pengaturan jika kampus mengizinkan IMAP/SMTP + App Password.
+- **Cara C — Microsoft Graph Device Code**:
+  Opsional jika Anda memiliki akses Microsoft Entra App Registration.
 
 ---
 

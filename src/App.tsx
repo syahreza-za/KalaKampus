@@ -344,6 +344,20 @@ export const App: React.FC = () => {
               campusEmail={settings.outlook.campusEmail}
               lastCheckedAt={settings.outlook.lastCheckedAt}
               deviceCodePrompt={deviceCodePrompt}
+              onConnectOutlookWeb={async () => {
+                try {
+                  const res = await desktopApi.connectOutlookWebSession();
+                  if (res.connected) {
+                    setOutlookConnected(true);
+                    setEmails(res.emails);
+                    setSettings(res.settings);
+                    showToast(`Outlook Kampus terhubung (${res.accountEmail || 'Outlook Web'})!`);
+                  }
+                } catch (err) {
+                  showToast((err as Error).message, true);
+                }
+              }}
+              onOpenOutlookWeb={() => void desktopApi.openOutlookWebWindow()}
               onRefreshInbox={handleRefreshOutlook}
               onMarkRead={async (emailId) => {
                 const updated = await desktopApi.markEmailRead(emailId);
@@ -362,7 +376,7 @@ export const App: React.FC = () => {
               events={events}
               notifications={notifications}
               settings={settings}
-              outlookConnected={outlookConnected}
+              outlookConnected={outlookConnected || googleConnected}
               onTriggerBriefing={handleTriggerBriefing}
               onMarkAllRead={async () => {
                 const updated = await desktopApi.markAllNotificationsRead();
@@ -398,6 +412,19 @@ export const App: React.FC = () => {
                 setGoogleConnected(res.connected);
                 setSettings(res.settings);
                 showToast('Koneksi Google Calendar diputus.');
+              }}
+              onConnectOutlookWebSession={async () => {
+                try {
+                  const res = await desktopApi.connectOutlookWebSession();
+                  if (res.connected) {
+                    setOutlookConnected(true);
+                    setEmails(res.emails);
+                    setSettings(res.settings);
+                    showToast(`Outlook Kampus terhubung (${res.accountEmail || 'Outlook Web'})!`);
+                  }
+                } catch (err) {
+                  showToast((err as Error).message, true);
+                }
               }}
               onConnectOutlookGraph={async () => {
                 try {
