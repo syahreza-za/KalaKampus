@@ -4,8 +4,18 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StorageService } from '../electron/services/storageService';
 import { OutlookCampusService } from '../electron/services/outlookService';
+import { isOutlookMailUrl } from '../electron/shared/outlookUrl';
 
 describe('Zero-Admin Outlook Web Session & Gmail Digest Fallback', () => {
+  it('detects outlook.cloud.microsoft, outlook.office.com, and rejects login pages', () => {
+    expect(isOutlookMailUrl('https://outlook.cloud.microsoft/mail/')).toBe(true);
+    expect(isOutlookMailUrl('https://outlook.cloud.microsoft/mail/0/inbox')).toBe(true);
+    expect(isOutlookMailUrl('https://outlook.office.com/mail/')).toBe(true);
+    expect(isOutlookMailUrl('https://outlook.office365.com/mail/0/')).toBe(true);
+    expect(isOutlookMailUrl('https://mail.kampus.ac.id/owa/')).toBe(true);
+    expect(isOutlookMailUrl('https://login.microsoftonline.com/common/oauth2/authorize')).toBe(false);
+    expect(isOutlookMailUrl('https://login.live.com/login.srf')).toBe(false);
+  });
   const tempDirs: string[] = [];
 
   afterEach(() => {

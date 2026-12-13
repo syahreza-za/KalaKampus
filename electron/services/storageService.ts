@@ -220,12 +220,17 @@ export class StorageService {
 
   private mergeSettings(partial?: Partial<AppSettings>): AppSettings {
     if (!partial) return structuredClone(DEFAULT_SETTINGS);
+    const mergedOutlook = { ...DEFAULT_SETTINGS.outlook, ...(partial.outlook || {}) };
+    // Auto-migrate v1.0.0 users who had default 'graph' mode without Entra Client ID
+    if (mergedOutlook.mode === 'graph' && !mergedOutlook.graphClientId.trim()) {
+      mergedOutlook.mode = 'web-session';
+    }
     return {
       ...DEFAULT_SETTINGS,
       ...partial,
       google: { ...DEFAULT_SETTINGS.google, ...(partial.google || {}) },
       localAi: { ...DEFAULT_SETTINGS.localAi, ...(partial.localAi || {}) },
-      outlook: { ...DEFAULT_SETTINGS.outlook, ...(partial.outlook || {}) },
+      outlook: mergedOutlook,
       notifications: { ...DEFAULT_SETTINGS.notifications, ...(partial.notifications || {}) },
     };
   }

@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import { BrowserWindow } from 'electron';
 import { OutlookEmailMessage } from '../shared/types';
+import { isOutlookMailUrl } from '../shared/outlookUrl';
 import { matchAcademicKeywords } from './outlookService';
 
 const OUTLOOK_WEB_PARTITION = 'persist:outlook-campus';
 const OUTLOOK_WEB_URL = 'https://outlook.office.com/mail/';
 
-interface ScrapedOutlookRow {
+export interface ScrapedOutlookRow {
   convId: string;
   sender: string;
   subject: string;
@@ -17,6 +18,7 @@ interface ScrapedOutlookRow {
 
 interface ScrapePayload {
   isLoggedIn: boolean;
+  hasMailShell: boolean;
   currentUrl: string;
   accountEmail?: string;
   rows: ScrapedOutlookRow[];
@@ -24,21 +26,42 @@ interface ScrapePayload {
 
 const SCRAPE_OUTLOOK_SCRIPT = `(() => {
   const url = window.location.href || '';
-  const isMailHost = /outlook\\.(office|office365|cloud\\.microsoft|live)\\.com/i.test(url) && /\\/mail/i.test(url);
+  const isLoginHost = /login\\.microsoftonline\\.com|login\\.live\\.com|login\\.microsoft\\.com|\\/adfs\\/|\\/saml/i.test(url);
+  const isMailHost = !isLoginHost && (
+    /^https:\\/\\/(?:outlook\\.(?:office|office365|live)\\.com|outlook\\.cloud\\.microsoft)(?:\\/|$)/i.test(url) ||
+    /^https:\\/\\/[^/]+\\/owa(?:\\/|$)/i.test(url)
+  );
   if (!isMailHost) {
-    return { isLoggedIn: false, currentUrl: url, rows: [] };
+    return { isLoggedIn: false, hasMailShell: false, currentUrl: url, rows: [] };
   }
 
   let accountEmail = '';
-  const meBtn = document.querySelector('#O365_MainLink_Me, button[aria-label*="Account manager"], button[aria-label*="Manajer akun"]');
-  if (meBtn) {
-    const label = meBtn.getAttribute('aria-label') || meBtn.textContent || '';
+  const accountSelectors = [
+    '#O365_MainLink_Me',
+    'button[aria-label*="Account manager"]',
+    'button[aria-label*="Manajer akun"]',
+    'button[aria-label*="@"]',
+    '[data-testid="me-control"]',
+  ];
+  for (const sel of accountSelectors) {
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    const label = (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '');
     const emailMatch = label.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i);
-    if (emailMatch) accountEmail = emailMatch[0];
+    if (emailMatch) {
+      accountEmail = emailMatch[0];
+      break;
+    }
   }
 
+  const hasMailShell = Boolean(
+    document.querySelector(
+      '[data-convid], [role="listbox"], #O365_MainLink_Me, #MainModule, [role="main"], button[aria-label*="New mail"], button[aria-label*="Email baru"]'
+    )
+  );
+
   const rowNodes = Array.from(
-    document.querySelectorAll('[data-convid], [role="option"][aria-label]')
+    document.querySelectorAll('[data-convid], [role="listbox"] [role="option"], [role="option"][aria-label]')
   );
 
   const seen = new Set();
@@ -54,8 +77,7 @@ const SCRAPE_OUTLOOK_SCRIPT = `(() => {
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
-    // Outlook Web commonly renders sender, subject, preview as span/div lines inside the row
-    const spans = Array.from(el.querySelectorAll('span[title], span'))
+    const spans = Array.from(el.querySelectorAll('span[title], span, div[title]'))
       .map((s) => (s.textContent || '').replace(/\\s+/g, ' ').trim())
       .filter((t) => t.length > 0 && t.length < 220);
 
@@ -72,7 +94,6 @@ const SCRAPE_OUTLOOK_SCRIPT = `(() => {
     let subject = uniqueLines[1] || '';
     let preview = uniqueLines[2] || '';
 
-    // Fallback parse from rich aria-label if DOM spans are sparse
     if ((!sender || !subject) && ariaLabel) {
       const cleaned = ariaLabel
         .replace(/^(Unread|Belum dibaca|Collapsed|Expanded|Has attachments|Memiliki lampiran|Flagged|Pinned)\\s+/gi, '')
@@ -100,7 +121,8 @@ const SCRAPE_OUTLOOK_SCRIPT = `(() => {
   }
 
   return {
-    isLoggedIn: isMailHost && (rows.length > 0 || Boolean(document.querySelector('[role="main"], [aria-label*="Mail"], [aria-label*="Email"]'))),
+    isLoggedIn: isMailHost && (hasMailShell || rows.length > 0),
+    hasMailShell,
     currentUrl: url,
     accountEmail,
     rows,
@@ -140,17 +162,13 @@ export function normalizeScrapedOutlookRows(
 
 /**
  * Zero-admin Campus Outlook connector using a persistent Electron BrowserWindow session.
- * Works with any university Microsoft 365 / SSO / MFA login without Entra ID administrator privileges.
+ * Supports outlook.cloud.microsoft, outlook.office.com, outlook.office365.com, outlook.live.com, and campus OWA.
  */
 export class OutlookWebSessionService {
   private loginWindow: BrowserWindow | null = null;
   private backgroundWindow: BrowserWindow | null = null;
   private isPolling = false;
 
-  /**
-   * Opens an interactive Outlook Web window inside Electron so the student can sign in
-   * normally with their campus Microsoft 365 account + MFA/SSO.
-   */
   async openInteractiveLogin(
     keywords: string[],
     onDetectedInbox?: (payload: { accountEmail?: string; emails: OutlookEmailMessage[] }) => void
@@ -162,10 +180,15 @@ export class OutlookWebSessionService {
 
     return new Promise((resolve) => {
       let resolved = false;
+      let shellReadyTicks = 0;
+      let lastKnownUrl = '';
+      let lastKnownEmail: string | undefined;
+      let lastKnownEmails: OutlookEmailMessage[] = [];
+
       const win = new BrowserWindow({
         width: 1160,
         height: 780,
-        title: 'Login Outlook Kampus — KalaKampus',
+        title: 'Login Outlook Kampus — Otomatis tersimpan setelah masuk Inbox',
         autoHideMenuBar: true,
         webPreferences: {
           partition: OUTLOOK_WEB_PARTITION,
@@ -175,41 +198,56 @@ export class OutlookWebSessionService {
       });
       this.loginWindow = win;
 
+      const finishLogin = (connected: boolean, accountEmail?: string, emails: OutlookEmailMessage[] = []) => {
+        if (resolved) return;
+        resolved = true;
+        clearInterval(checkTimer);
+        resolve({ connected, accountEmail, emails });
+      };
+
       const checkTimer = setInterval(async () => {
         if (win.isDestroyed()) {
           clearInterval(checkTimer);
           return;
         }
         try {
+          lastKnownUrl = win.webContents.getURL();
           const data = (await win.webContents.executeJavaScript(SCRAPE_OUTLOOK_SCRIPT)) as ScrapePayload;
-          if (data?.isLoggedIn && data.rows.length > 0) {
-            const emails = normalizeScrapedOutlookRows(data.rows, keywords);
-            onDetectedInbox?.({ accountEmail: data.accountEmail, emails });
-            if (!resolved) {
-              resolved = true;
-              clearInterval(checkTimer);
-              // Give user a short moment to see inbox loaded, then close login popup cleanly
+          if (data?.accountEmail) lastKnownEmail = data.accountEmail;
+
+          if (data?.isLoggedIn) {
+            shellReadyTicks += 1;
+            const emails = normalizeScrapedOutlookRows(data.rows || [], keywords);
+            if (emails.length > 0) {
+              lastKnownEmails = emails;
+            }
+
+            // Close automatically as soon as emails are detected OR after mail shell stays ready for ~6s (e.g. empty inbox)
+            if (emails.length > 0 || shellReadyTicks >= 3) {
+              onDetectedInbox?.({ accountEmail: lastKnownEmail, emails: lastKnownEmails });
               setTimeout(() => {
                 if (!win.isDestroyed()) win.close();
               }, 1200);
-              resolve({
-                connected: true,
-                accountEmail: data.accountEmail,
-                emails,
-              });
+              finishLogin(true, lastKnownEmail, lastKnownEmails);
             }
+          } else {
+            shellReadyTicks = 0;
           }
         } catch {
           // Page is still navigating / authenticating
         }
-      }, 2500);
+      }, 2000);
 
       win.on('closed', () => {
         clearInterval(checkTimer);
         this.loginWindow = null;
+        // If user manually closed the window after already reaching Outlook Mail, still treat as connected!
         if (!resolved) {
-          resolved = true;
-          resolve({ connected: false, emails: [] });
+          if (isOutlookMailUrl(lastKnownUrl)) {
+            finishLogin(true, lastKnownEmail, lastKnownEmails);
+          } else {
+            finishLogin(false, undefined, []);
+          }
         }
       });
 
@@ -217,9 +255,6 @@ export class OutlookWebSessionService {
     });
   }
 
-  /**
-   * Opens Outlook Web in a visible window using the already saved campus login session.
-   */
   openOutlookWebWindow(): void {
     if (this.loginWindow && !this.loginWindow.isDestroyed()) {
       this.loginWindow.focus();
@@ -243,9 +278,6 @@ export class OutlookWebSessionService {
     void win.loadURL(OUTLOOK_WEB_URL);
   }
 
-  /**
-   * Silently refreshes the saved Outlook Web session in a hidden window and scrapes latest inbox items.
-   */
   async pollInboxSilently(keywords: string[]): Promise<{
     sessionValid: boolean;
     accountEmail?: string;
@@ -273,14 +305,13 @@ export class OutlookWebSessionService {
       const win = this.backgroundWindow;
       await win.loadURL(OUTLOOK_WEB_URL);
 
-      // Wait up to 14s for Outlook Web SPA inbox rows to render
-      const deadline = Date.now() + 14_000;
+      const deadline = Date.now() + 15_000;
       let latest: ScrapePayload | null = null;
 
       while (Date.now() < deadline) {
         if (win.isDestroyed()) break;
         const currentUrl = win.webContents.getURL();
-        if (/login\.microsoftonline\.com|login\.live\.com/i.test(currentUrl)) {
+        if (/login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com/i.test(currentUrl)) {
           return { sessionValid: false, emails: [] };
         }
         try {
@@ -298,8 +329,9 @@ export class OutlookWebSessionService {
         await sleep(1500);
       }
 
+      const finalUrl = win.isDestroyed() ? '' : win.webContents.getURL();
       return {
-        sessionValid: Boolean(latest?.isLoggedIn),
+        sessionValid: Boolean(latest?.isLoggedIn) || isOutlookMailUrl(finalUrl),
         accountEmail: latest?.accountEmail,
         emails: latest?.rows ? normalizeScrapedOutlookRows(latest.rows, keywords) : [],
       };
