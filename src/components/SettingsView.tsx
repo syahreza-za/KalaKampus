@@ -23,6 +23,7 @@ interface SettingsViewProps {
   onConnectOutlookGraph: () => Promise<void>;
   onDisconnectOutlook: () => Promise<void>;
   onCheckOllama: (endpointOverride?: string) => Promise<void>;
+  onTestDesktopNotification: () => Promise<void>;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -37,6 +38,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onConnectOutlookGraph,
   onDisconnectOutlook,
   onCheckOllama,
+  onTestDesktopNotification,
 }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [keywordsText, setKeywordsText] = useState(settings.outlook.importantKeywords.join(', '));
@@ -730,6 +732,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div className="toggle-row">
+              <span style={{ fontSize: 13 }}>
+                <strong>Otomatis hidup saat laptop menyala (Auto-Start)</strong>
+              </span>
+              <input
+                id="toggle-launch-at-login"
+                type="checkbox"
+                checked={draft.notifications.launchAtLogin}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    notifications: { ...draft.notifications, launchAtLogin: e.target.checked },
+                  })
+                }
+              />
+            </div>
+
+            <div className="toggle-row">
+              <span style={{ fontSize: 13 }}>Mulai diam-diam di System Tray saat laptop baru menyala</span>
+              <input
+                id="toggle-start-minimized"
+                type="checkbox"
+                checked={draft.notifications.startMinimizedOnBoot}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    notifications: { ...draft.notifications, startMinimizedOnBoot: e.target.checked },
+                  })
+                }
+              />
+            </div>
+
+            <div className="toggle-row">
+              <span style={{ fontSize: 13 }}>Kirim notifikasi ringkasan jadwal saat laptop baru hidup</span>
+              <input
+                id="toggle-notify-startup"
+                type="checkbox"
+                checked={draft.notifications.notifyOnStartup}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    notifications: { ...draft.notifications, notifyOnStartup: e.target.checked },
+                  })
+                }
+              />
+            </div>
+
+            <div className="toggle-row">
               <span style={{ fontSize: 13 }}>Tetap aktif di System Tray saat jendela ditutup</span>
               <input
                 type="checkbox"
@@ -741,6 +790,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   })
                 }
               />
+            </div>
+
+            <div style={{ paddingTop: 6 }}>
+              <button
+                id="btn-settings-test-notif"
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void onTestDesktopNotification()}
+              >
+                <Bell size={14} /> Uji Notifikasi Laptop Sekarang
+              </button>
             </div>
           </div>
         </section>

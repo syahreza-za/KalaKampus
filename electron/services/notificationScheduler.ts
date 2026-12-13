@@ -2,12 +2,14 @@ import { StorageService } from './storageService';
 import { OutlookCampusService } from './outlookService';
 import { NotificationKind, NotificationLogEntry } from '../shared/types';
 import { buildScheduleDigest, getEventsForDate } from '../shared/digestBuilder';
-import { formatLocalDateISO } from '../shared/scheduleParser';
+import { addDaysISO, formatLocalDateISO } from '../shared/scheduleParser';
 
 export interface NotificationDispatcher {
   showDesktopNotification: (title: string, body: string) => void;
   onLogAdded?: (entry: NotificationLogEntry) => void;
   onEmailsUpdated?: () => void;
+  onEventsUpdated?: () => void;
+  syncGoogleCalendar?: () => Promise<boolean>;
 }
 
 export class NotificationScheduler {
@@ -16,6 +18,8 @@ export class NotificationScheduler {
   private readonly dispatcher: NotificationDispatcher;
   private timer?: NodeJS.Timeout;
   private lastOutlookPollMs = 0;
+  private lastGoogleSyncMs = 0;
+  private startupNotified = false;
 
   constructor(
     storage: StorageService,
@@ -29,10 +33,12 @@ export class NotificationScheduler {
 
   start(): void {
     this.stop();
-    // Run an initial check shortly after boot, then every 30 seconds
+
+    // Send startup laptop summary shortly after boot/app open, then run immediate scheduler tick
     setTimeout(() => {
+      void this.triggerStartupSummaryIfEnabled(new Date());
       void this.tick(new Date());
-    }, 3000);
+    }, 5000);
 
     this.timer = setInterval(() => {
       void this.tick(new Date());
@@ -47,15 +53,100 @@ export class NotificationScheduler {
   }
 
   /**
+   * Sends a concise native desktop notification when the laptop boots / KalaKampus starts,
+   * so the user immediately sees Today's & Tomorrow's schedule status on their laptop.
+   */
+  async triggerStartupSummaryIfEnabled(now: Date = new Date()): Promise<NotificationLogEntry | null> {
+    if (this.startupNotified) return null;
+    this.startupNotified = true;
+
+    const settings = this.storage.getSettings();
+    const notifCfg = settings.notifications;
+    if (!notifCfg.enableDesktopNotifications || !notifCfg.notifyOnStartup) {
+      return null;
+    }
+
+    const events = this.storage.getEvents();
+    const todayISO = formatLocalDateISO(now);
+    const tomorrowISO = addDaysISO(todayISO, 1);
+    const todayEvents = getEventsForDate(events, todayISO);
+    const tomorrowEvents = getEventsForDate(events, tomorrowISO);
+
+    const title = `KalaKampus Aktif — Hari Ini: ${todayEvents.length} | Besok: ${tomorrowEvents.length} agenda`;
+    const lines: string[] = [];
+
+    if (todayEvents.length > 0) {
+      lines.push(
+        `Hari ini: ${todayEvents
+          .slice(0, 3)
+          .map((e) => `${e.startTime} ${e.title}`)
+          .join(', ')}${todayEvents.length > 3 ? ` (+${todayEvents.length - 3} lainnya)` : ''}`
+      );
+    } else {
+      lines.push('Hari ini tidak ada agenda terjadwal.');
+    }
+
+    if (tomorrowEvents.length > 0) {
+      lines.push(
+        `Besok: ${tomorrowEvents
+          .slice(0, 2)
+          .map((e) => `${e.startTime} ${e.title}`)
+          .join(', ')}${tomorrowEvents.length > 2 ? ` (+${tomorrowEvents.length - 2} lainnya)` : ''}`
+      );
+    }
+
+    return this.recordAndDispatch({
+      kind: 'system',
+      title,
+      body: lines.join('\n'),
+      sendDesktop: true,
+      deliveredOutlookEmail: false,
+    });
+  }
+
+  sendTestDesktopNotification(): NotificationLogEntry {
+    const events = this.storage.getEvents();
+    const todayISO = formatLocalDateISO(new Date());
+    const todayCount = getEventsForDate(events, todayISO).length;
+    const tomorrowCount = getEventsForDate(events, addDaysISO(todayISO, 1)).length;
+
+    return this.recordAndDispatch({
+      kind: 'system',
+      title: 'Tes Notifikasi Laptop KalaKampus Berhasil!',
+      body: `Notifikasi otomatis aktif di latar belakang. Hari ini: ${todayCount} agenda • Besok: ${tomorrowCount} agenda.`,
+      sendDesktop: true,
+      deliveredOutlookEmail: false,
+    });
+  }
+
+  /**
    * Core scheduler tick — testable directly with any injected Date.
    */
   async tick(now: Date = new Date()): Promise<NotificationLogEntry[]> {
     const settings = this.storage.getSettings();
     const notifCfg = settings.notifications;
-    const events = this.storage.getEvents();
     const todayISO = formatLocalDateISO(now);
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
     const emitted: NotificationLogEntry[] = [];
+
+    // 0. Periodic Background Google Calendar 2-Way Sync (so events added from phone notify on laptop!)
+    const gcalIntervalMs = Math.max(5, settings.google.syncIntervalMinutes || 15) * 60_000;
+    if (
+      this.dispatcher.syncGoogleCalendar &&
+      now.getTime() - this.lastGoogleSyncMs >= gcalIntervalMs
+    ) {
+      this.lastGoogleSyncMs = now.getTime();
+      try {
+        const synced = await this.dispatcher.syncGoogleCalendar();
+        if (synced) {
+          this.dispatcher.onEventsUpdated?.();
+        }
+      } catch {
+        // Silent retry on next interval
+      }
+    }
+
+    const events = this.storage.getEvents();
 
     // 1. Today's Schedule Briefing ("Jadwal Hari Ini")
     if (notifCfg.enableTodayBriefing) {
@@ -112,7 +203,7 @@ export class NotificationScheduler {
     }
 
     // 4. Campus Outlook Email Monitoring
-    const pollIntervalMs = Math.max(1, settings.outlook.pollIntervalMinutes || 5) * 60_000;
+    const pollIntervalMs = Math.max(1, settings.outlook.pollIntervalMinutes || 3) * 60_000;
     if (
       settings.outlook.notifyOnNewEmail &&
       this.outlook.isConnected() &&
@@ -161,7 +252,7 @@ export class NotificationScheduler {
     );
 
     let deliveredOutlookEmail = false;
-    if (options?.sendEmail && this.outlook.isConnected()) {
+    if (options?.sendEmail && (this.outlook.isConnected() || settings.outlook.campusEmail.includes('@'))) {
       try {
         await this.outlook.sendScheduleEmail({
           subject: digest.emailSubject,

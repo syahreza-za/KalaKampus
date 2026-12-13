@@ -113,11 +113,15 @@ export const App: React.FC = () => {
     const unsubMail = desktopApi.onEmailsUpdated((updatedEmails) => {
       setEmails(updatedEmails);
     });
+    const unsubEvents = desktopApi.onEventsUpdated((updatedEvents) => {
+      setEvents(updatedEvents);
+    });
 
     return () => {
       unsubDevice();
       unsubNotif();
       unsubMail();
+      unsubEvents();
     };
   }, [checkOllama]);
 
@@ -378,6 +382,11 @@ export const App: React.FC = () => {
               settings={settings}
               outlookConnected={outlookConnected || googleConnected}
               onTriggerBriefing={handleTriggerBriefing}
+              onTestDesktopNotification={async () => {
+                const res = await desktopApi.testDesktopNotification();
+                setNotifications(res.notifications);
+                showToast('Notifikasi uji dikirim ke sistem notifikasi laptop Anda!');
+              }}
               onMarkAllRead={async () => {
                 const updated = await desktopApi.markAllNotificationsRead();
                 setNotifications(updated);
@@ -447,6 +456,11 @@ export const App: React.FC = () => {
               onCheckOllama={async (endpoint) => {
                 await checkOllama(endpoint);
                 showToast('Status Ollama lokal diperbarui.');
+              }}
+              onTestDesktopNotification={async () => {
+                const res = await desktopApi.testDesktopNotification();
+                setNotifications(res.notifications);
+                showToast('Notifikasi uji dikirim ke sistem notifikasi laptop Anda!');
               }}
             />
           )}

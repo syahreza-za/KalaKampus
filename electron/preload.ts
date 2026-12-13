@@ -58,6 +58,7 @@ export interface KalaKampusDesktopApi {
     kind: 'today-briefing' | 'tomorrow-briefing',
     sendEmail?: boolean
   ) => Promise<{ entry: NotificationLogEntry; notifications: NotificationLogEntry[] }>;
+  testDesktopNotification: () => Promise<{ entry: NotificationLogEntry; notifications: NotificationLogEntry[] }>;
 
   updateSettings: (partial: Partial<AppSettings>) => Promise<AppSettings>;
   openExternal: (url: string) => Promise<void>;
@@ -65,6 +66,7 @@ export interface KalaKampusDesktopApi {
   onDeviceCodePrompt: (listener: (prompt: DeviceCodePrompt) => void) => () => void;
   onNewNotification: (listener: (entry: NotificationLogEntry) => void) => () => void;
   onEmailsUpdated: (listener: (emails: OutlookEmailMessage[]) => void) => () => void;
+  onEventsUpdated: (listener: (events: ScheduleEvent[]) => void) => () => void;
 }
 
 const api: KalaKampusDesktopApi = {
@@ -95,6 +97,7 @@ const api: KalaKampusDesktopApi = {
   listNotifications: () => ipcRenderer.invoke('notifications:list'),
   markAllNotificationsRead: () => ipcRenderer.invoke('notifications:markAllRead'),
   triggerBriefing: (kind, sendEmail) => ipcRenderer.invoke('notifications:triggerBriefing', kind, sendEmail),
+  testDesktopNotification: () => ipcRenderer.invoke('notifications:testDesktop'),
 
   updateSettings: (partial) => ipcRenderer.invoke('settings:update', partial),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
@@ -113,6 +116,11 @@ const api: KalaKampusDesktopApi = {
     const wrapped = (_e: Electron.IpcRendererEvent, emails: OutlookEmailMessage[]) => listener(emails);
     ipcRenderer.on('outlook:emailsUpdated', wrapped);
     return () => ipcRenderer.removeListener('outlook:emailsUpdated', wrapped);
+  },
+  onEventsUpdated: (listener) => {
+    const wrapped = (_e: Electron.IpcRendererEvent, events: ScheduleEvent[]) => listener(events);
+    ipcRenderer.on('events:updated', wrapped);
+    return () => ipcRenderer.removeListener('events:updated', wrapped);
   },
 };
 

@@ -152,6 +152,12 @@ export interface NotificationSettings {
   sendTodayBriefingEmail: boolean;
   sendTomorrowBriefingEmail: boolean;
   minimizeToTray: boolean;
+  /** Automatically launch KalaKampus when laptop boots / user logs in */
+  launchAtLogin: boolean;
+  /** Start silently in System Tray on boot so background notifications run without blocking the screen */
+  startMinimizedOnBoot: boolean;
+  /** Send a quick Today & Tomorrow summary notification to the laptop right after startup */
+  notifyOnStartup: boolean;
 }
 
 export interface AppSettings {
@@ -237,7 +243,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     smtpPort: 587,
     imapUser: '',
     imapPassword: '',
-    pollIntervalMinutes: 5,
+    pollIntervalMinutes: 3,
     notifyOnNewEmail: true,
     importantKeywords: DEFAULT_IMPORTANT_KEYWORDS,
     sendScheduleDigestToEmail: true,
@@ -253,5 +259,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     sendTodayBriefingEmail: true,
     sendTomorrowBriefingEmail: true,
     minimizeToTray: true,
+    launchAtLogin: true,
+    startMinimizedOnBoot: true,
+    notifyOnStartup: true,
   },
 };

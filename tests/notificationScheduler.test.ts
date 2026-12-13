@@ -92,4 +92,18 @@ describe('NotificationScheduler', () => {
     expect(emitted.some((n) => n.kind === 'pre-event' && n.relatedEventId === 'pre-test-1')).toBe(true);
     expect(showDesktopNotification).toHaveBeenCalled();
   });
+
+  it('sends a single startup summary notification to the laptop on boot when enabled', async () => {
+    const { scheduler, showDesktopNotification } = createEnv();
+
+    const first = await scheduler.triggerStartupSummaryIfEnabled(new Date(2026, 11, 13, 8, 0, 0));
+    expect(first).not.toBeNull();
+    expect(first?.title).toContain('KalaKampus Aktif');
+    expect(showDesktopNotification).toHaveBeenCalledTimes(1);
+
+    // Calling again in same boot session does not duplicate
+    const second = await scheduler.triggerStartupSummaryIfEnabled(new Date(2026, 11, 13, 8, 5, 0));
+    expect(second).toBeNull();
+    expect(showDesktopNotification).toHaveBeenCalledTimes(1);
+  });
 });

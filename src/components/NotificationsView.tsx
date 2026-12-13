@@ -23,6 +23,7 @@ interface NotificationsViewProps {
   settings: AppSettings;
   outlookConnected: boolean;
   onTriggerBriefing: (kind: 'today-briefing' | 'tomorrow-briefing', sendEmail: boolean) => Promise<void>;
+  onTestDesktopNotification: () => Promise<void>;
   onMarkAllRead: () => void;
   onUpdateSettings: (partial: Partial<AppSettings>) => Promise<void>;
   onEditEvent: (event: ScheduleEvent) => void;
@@ -34,6 +35,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   settings,
   outlookConnected,
   onTriggerBriefing,
+  onTestDesktopNotification,
   onMarkAllRead,
   onUpdateSettings,
   onEditEvent,
@@ -196,10 +198,21 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
       {/* Quick Timing Bar */}
       <section className="panel" style={{ marginBottom: 18 }}>
         <div className="panel-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Clock size={16} />
-            <h3>Jadwal Pengingat Otomatis</h3>
+            <h3>Jadwal Pengingat Otomatis ke Laptop</h3>
+            <span className={`cat-tag ${settings.notifications.launchAtLogin ? 'cat-kuliah' : 'cat-pribadi'}`}>
+              {settings.notifications.launchAtLogin ? 'Auto-Start Saat Laptop Hidup: Aktif' : 'Auto-Start Nonaktif'}
+            </span>
           </div>
+          <button
+            id="btn-quick-test-laptop-notif"
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void onTestDesktopNotification()}
+          >
+            <BellRing size={14} /> Uji Notifikasi Laptop
+          </button>
         </div>
         <div className="panel-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14 }}>
           <div>

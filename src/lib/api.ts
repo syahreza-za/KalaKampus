@@ -342,6 +342,22 @@ function createWebFallbackApi(): KalaKampusDesktopApi {
       }
       return { entry, notifications: store.notifications };
     },
+    async testDesktopNotification() {
+      const store = loadWebStore();
+      const entry: NotificationLogEntry = {
+        id: `notif-${Date.now()}`,
+        kind: 'system',
+        title: 'Tes Notifikasi Laptop KalaKampus Berhasil!',
+        body: 'Notifikasi otomatis siap berjalan di laptop Anda.',
+        createdAt: new Date().toISOString(),
+        deliveredDesktop: true,
+        deliveredOutlookEmail: false,
+        read: false,
+      };
+      store.notifications.unshift(entry);
+      saveWebStore(store);
+      return { entry, notifications: store.notifications };
+    },
     async updateSettings(partial) {
       const store = loadWebStore();
       store.settings = {
@@ -361,6 +377,7 @@ function createWebFallbackApi(): KalaKampusDesktopApi {
     onDeviceCodePrompt: () => () => {},
     onNewNotification: () => () => {},
     onEmailsUpdated: () => () => {},
+    onEventsUpdated: () => () => {},
   };
 }
 

@@ -17,8 +17,19 @@ import { LocalAiService } from './services/localAiService';
 import { OutlookCampusService } from './services/outlookService';
 import { OutlookWebSessionService } from './services/outlookWebSession';
 import { NotificationScheduler } from './services/notificationScheduler';
+import { applyAutoLaunchSetting, isLaunchedHidden } from './services/autoLaunchService';
 import { AppSettings, ScheduleEvent } from './shared/types';
 import { buildScheduleDigest } from './shared/digestBuilder';
+
+// Required on Windows 10/11 so native OS Toast Notifications appear reliably in Action Center
+if (process.platform === 'win32') {
+  app.setAppUserModelId('id.syahreza.kalakampus');
+}
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+}
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -114,12 +125,13 @@ function showMainWindow(): void {
   mainWindow.focus();
 }
 
-function createWindow(): void {
+function createWindow(startHidden = false): void {
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 1020,
     minHeight: 680,
+    show: !startHidden,
     title: 'KalaKampus — Asisten Jadwal & Outlook Kampus',
     backgroundColor: '#FAF9F6',
     webPreferences: {
@@ -155,6 +167,7 @@ function showDesktopNotification(title: string, body: string): void {
   const notif = new Notification({
     title,
     body,
+    icon: createTrayIcon(),
     silent: false,
   });
   notif.on('click', () => showMainWindow());
@@ -371,9 +384,21 @@ function registerIpcHandlers(): void {
     }
   );
 
+  ipcMain.handle('notifications:testDesktop', () => {
+    const entry = scheduler.sendTestDesktopNotification();
+    return {
+      entry,
+      notifications: storage.getNotifications(),
+    };
+  });
+
   // --- Settings & External Links ---
   ipcMain.handle('settings:update', (_e, partial: Partial<AppSettings>) => {
     const updated = storage.updateSettings(partial);
+    applyAutoLaunchSetting({
+      enabled: updated.notifications.launchAtLogin,
+      startMinimized: updated.notifications.startMinimizedOnBoot,
+    });
     updateTrayMenu();
     return updated;
   });
@@ -381,7 +406,13 @@ function registerIpcHandlers(): void {
   ipcMain.handle('app:openExternal', (_e, url: string) => shell.openExternal(url));
 }
 
+app.on('second-instance', () => {
+  showMainWindow();
+});
+
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
+
   const dataDir = path.join(app.getPath('userData'), 'data');
   storage = new StorageService(dataDir);
   googleCalendar = new GoogleCalendarService(storage, (url) => shell.openExternal(url));
@@ -400,24 +431,42 @@ app.whenReady().then(() => {
     onEmailsUpdated: () => {
       mainWindow?.webContents.send('outlook:emailsUpdated', storage.getEmails());
     },
+    onEventsUpdated: () => {
+      mainWindow?.webContents.send('events:updated', storage.getEvents());
+      updateTrayMenu();
+    },
+    syncGoogleCalendar: async () => {
+      if (!googleCalendar.isConnected()) return false;
+      await googleCalendar.syncTwoWay();
+      return true;
+    },
+  });
+
+  const initialSettings = storage.getSettings();
+  applyAutoLaunchSetting({
+    enabled: initialSettings.notifications.launchAtLogin,
+    startMinimized: initialSettings.notifications.startMinimizedOnBoot,
   });
 
   registerIpcHandlers();
-  createWindow();
 
   try {
     tray = new Tray(createTrayIcon());
     tray.on('double-click', () => showMainWindow());
+    tray.on('click', () => showMainWindow());
     updateTrayMenu();
   } catch {
     // Headless Linux environments without tray support
   }
 
+  const startHidden = isLaunchedHidden() && initialSettings.notifications.startMinimizedOnBoot && Boolean(tray);
+  createWindow(startHidden);
+
   scheduler.start();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+      createWindow(false);
     } else {
       showMainWindow();
     }
