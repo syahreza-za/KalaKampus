@@ -188,11 +188,11 @@ export class GoogleCalendarService {
       location: event.location || undefined,
       description: [event.description, `[KalaKampus:${event.category}]`].filter(Boolean).join('\n'),
       start: {
-        dateTime: `${event.date}T${event.startTime}:00`,
+        dateTime: formatLocalRfc3339(event.date, event.startTime),
         timeZone,
       },
       end: {
-        dateTime: `${event.date}T${event.endTime}:00`,
+        dateTime: formatLocalRfc3339(event.date, event.endTime),
         timeZone,
       },
       recurrence:
@@ -288,6 +288,10 @@ export class GoogleCalendarService {
 
     for (const gEvent of listRes.data.items || []) {
       if (!gEvent.id || gEvent.status === 'cancelled') continue;
+      // Avoid duplicating expanded Google instances when the master recurring event is already tracked locally
+      if (gEvent.recurringEventId && byGoogleId.has(gEvent.recurringEventId)) {
+        continue;
+      }
       const mapped = mapGoogleEventToLocal(gEvent, calendarId);
       if (!mapped) continue;
 
@@ -488,7 +492,12 @@ export function mapGoogleEventToLocal(
     startTime = `${String(startDt.getHours()).padStart(2, '0')}:${String(startDt.getMinutes()).padStart(2, '0')}`;
     if (gEvent.end?.dateTime) {
       const endDt = new Date(gEvent.end.dateTime);
-      endTime = `${String(endDt.getHours()).padStart(2, '0')}:${String(endDt.getMinutes()).padStart(2, '0')}`;
+      const endDateISO = formatLocalDateISO(endDt);
+      if (endDateISO > dateISO) {
+        endTime = '23:59';
+      } else {
+        endTime = `${String(endDt.getHours()).padStart(2, '0')}:${String(endDt.getMinutes()).padStart(2, '0')}`;
+      }
     } else {
       endTime = addMinutesToTime(startTime, 60);
     }
@@ -521,6 +530,22 @@ export function mapGoogleEventToLocal(
   };
 }
 
+/**
+ * Formats a local date (YYYY-MM-DD) + time (HH:mm) as RFC3339 with the host's explicit UTC offset,
+ * preventing timezone drift when pushing events to Google Calendar.
+ */
+export function formatLocalRfc3339(dateISO: string, timeHHmm: string): string {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const [hh, mm] = timeHHmm.split(':').map(Number);
+  const localDt = new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0);
+  const offsetMinutes = -localDt.getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? '+' : '-';
+  const absOffset = Math.abs(offsetMinutes);
+  const offsetH = String(Math.floor(absOffset / 60)).padStart(2, '0');
+  const offsetM = String(absOffset % 60).padStart(2, '0');
+  return `${dateISO}T${timeHHmm}:00${sign}${offsetH}:${offsetM}`;
+}
+
 function escapeIcsText(val: string): string {
   return val.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
 }
@@ -532,11 +557,25 @@ function matchIcsField(block: string, fieldName: string): string | undefined {
   return match ? match[1].trim().replace(/\\n/g, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';') : undefined;
 }
 
-function parseIcsDateTime(raw: string): { date: string; time: string } | null {
-  const m = raw.match(/(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/);
+export function parseIcsDateTime(raw: string): { date: string; time: string } | null {
+  const m = raw.trim().match(/(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(?:(\d{2}))?(Z)?)?/i);
   if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hasTime = Boolean(m[4] && m[5]);
+  const isUtc = Boolean(m[7] && m[7].toUpperCase() === 'Z');
+
+  if (hasTime && isUtc) {
+    const dt = new Date(Date.UTC(year, month - 1, day, Number(m[4]), Number(m[5]), Number(m[6] || 0)));
+    return {
+      date: formatLocalDateISO(dt),
+      time: `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`,
+    };
+  }
+
   return {
     date: `${m[1]}-${m[2]}-${m[3]}`,
-    time: m[4] && m[5] ? `${m[4]}:${m[5]}` : '08:00',
+    time: hasTime ? `${m[4]}:${m[5]}` : '08:00',
   };
 }

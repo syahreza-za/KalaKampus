@@ -3,7 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { StorageService } from '../electron/services/storageService';
-import { GoogleCalendarService, mapGoogleEventToLocal } from '../electron/services/googleCalendar';
+import {
+  formatLocalRfc3339,
+  GoogleCalendarService,
+  mapGoogleEventToLocal,
+  parseIcsDateTime,
+} from '../electron/services/googleCalendar';
 import { ScheduleEvent } from '../electron/shared/types';
 
 describe('GoogleCalendarService (.ics & mapping)', () => {
@@ -77,5 +82,16 @@ describe('GoogleCalendarService (.ics & mapping)', () => {
     expect(mapped?.category).toBe('ujian');
     expect(mapped?.syncedToGoogle).toBe(true);
     expect(mapped?.location).toBe('Auditorium Utama');
+  });
+
+  it('converts UTC Z .ics timestamps into local date/time and formats local RFC3339 with offset', () => {
+    const parsedUtc = parseIcsDateTime('20261213T230000Z');
+    const expectedLocal = new Date(Date.UTC(2026, 11, 13, 23, 0, 0));
+    const expectedDate = `${expectedLocal.getFullYear()}-${String(expectedLocal.getMonth() + 1).padStart(2, '0')}-${String(expectedLocal.getDate()).padStart(2, '0')}`;
+    const expectedTime = `${String(expectedLocal.getHours()).padStart(2, '0')}:${String(expectedLocal.getMinutes()).padStart(2, '0')}`;
+    expect(parsedUtc).toEqual({ date: expectedDate, time: expectedTime });
+
+    const rfc = formatLocalRfc3339('2026-12-13', '07:00');
+    expect(rfc).toMatch(/^2026-12-13T07:00:00[+-]\d{2}:\d{2}$/);
   });
 });

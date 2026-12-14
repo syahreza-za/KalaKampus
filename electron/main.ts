@@ -437,6 +437,9 @@ app.whenReady().then(() => {
       mainWindow?.webContents.send('events:updated', storage.getEvents());
       updateTrayMenu();
     },
+    onDayChanged: () => {
+      updateTrayMenu();
+    },
     syncGoogleCalendar: async () => {
       if (!googleCalendar.isConnected()) return false;
       await googleCalendar.syncTwoWay();

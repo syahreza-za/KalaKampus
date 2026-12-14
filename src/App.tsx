@@ -9,11 +9,11 @@ import {
   OutlookEmailMessage,
   ScheduleEvent,
 } from '../electron/shared/types';
-import { addDaysISO, formatLocalDateISO } from '../electron/shared/scheduleParser';
 import { getEventsForDate } from '../electron/shared/digestBuilder';
 import { desktopApi } from './lib/api';
+import { useLiveClock } from './lib/useLiveClock';
 import { ActiveTab, Sidebar } from './components/Sidebar';
-import { CalendarView } from './components/CalendarView';
+import { CalendarMode, CalendarView } from './components/CalendarView';
 import { EventModal } from './components/EventModal';
 import { AiScanView } from './components/AiScanView';
 import { OutlookView } from './components/OutlookView';
@@ -24,6 +24,10 @@ const TAB_HEADER: Record<ActiveTab, { title: string; subtitle: string }> = {
   calendar: {
     title: 'Kalender Kampus',
     subtitle: 'Kelola kuliah, tugas, dan ujian — terintegrasi dua arah dengan Google Calendar.',
+  },
+  weekly: {
+    title: 'Jadwal Mingguan Real-Time',
+    subtitle: 'Pantau jadwal kuliah & kegiatan per jam secara langsung — otomatis fokus ke jam dan acara saat ini.',
   },
   'ai-scan': {
     title: 'Scan Foto Jadwal (AI Lokal)',
@@ -44,7 +48,9 @@ const TAB_HEADER: Record<ActiveTab, { title: string; subtitle: string }> = {
 };
 
 export const App: React.FC = () => {
+  const clock = useLiveClock(15_000);
   const [activeTab, setActiveTab] = useState<ActiveTab>('calendar');
+  const [calendarMode, setCalendarMode] = useState<CalendarMode>('month');
   const [events, setEvents] = useState<ScheduleEvent[]>([]);
   const [emails, setEmails] = useState<OutlookEmailMessage[]>([]);
   const [notifications, setNotifications] = useState<NotificationLogEntry[]>([]);
@@ -58,6 +64,8 @@ export const App: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<ScheduleEvent | null>(null);
   const [modalDefaultDate, setModalDefaultDate] = useState<string | undefined>(undefined);
+  const [modalDefaultStartTime, setModalDefaultStartTime] = useState<string | undefined>(undefined);
+  const [modalDefaultEndTime, setModalDefaultEndTime] = useState<string | undefined>(undefined);
   const [toast, setToast] = useState<{ message: string; isError?: boolean } | null>(null);
   const workspaceBodyRef = useRef<HTMLDivElement | null>(null);
 
@@ -125,13 +133,26 @@ export const App: React.FC = () => {
     };
   }, [checkOllama]);
 
-  const todayISO = formatLocalDateISO(new Date());
-  const tomorrowISO = addDaysISO(todayISO, 1);
+  const { todayISO, tomorrowISO } = clock;
 
   const todayCount = useMemo(() => getEventsForDate(events, todayISO).length, [events, todayISO]);
   const tomorrowCount = useMemo(() => getEventsForDate(events, tomorrowISO).length, [events, tomorrowISO]);
   const unreadEmails = useMemo(() => emails.filter((m) => !m.isRead).length, [emails]);
   const unreadNotifications = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
+
+  const handleSelectTab = useCallback((tab: ActiveTab) => {
+    setActiveTab(tab);
+    if (tab === 'weekly') {
+      setCalendarMode('week');
+    } else if (tab === 'calendar') {
+      setCalendarMode((prev) => (prev === 'week' ? 'month' : prev));
+    }
+  }, []);
+
+  const handleCalendarModeChange = useCallback((nextMode: CalendarMode) => {
+    setCalendarMode(nextMode);
+    setActiveTab(nextMode === 'week' ? 'weekly' : 'calendar');
+  }, []);
 
   const handleToggleTheme = async () => {
     const nextTheme = settings.theme === 'light' ? 'dark' : 'light';
@@ -256,7 +277,8 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <Sidebar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
+        clock={clock}
         todayCount={todayCount}
         tomorrowCount={tomorrowCount}
         unreadEmails={unreadEmails}
@@ -287,7 +309,7 @@ export const App: React.FC = () => {
               id="topbar-btn-scan-photo"
               type="button"
               className="btn btn-sm"
-              onClick={() => setActiveTab('ai-scan')}
+              onClick={() => handleSelectTab('ai-scan')}
             >
               <Camera size={14} /> Scan Foto AI
             </button>
@@ -298,6 +320,8 @@ export const App: React.FC = () => {
               onClick={() => {
                 setEditingEvent(null);
                 setModalDefaultDate(todayISO);
+                setModalDefaultStartTime(undefined);
+                setModalDefaultEndTime(undefined);
                 setModalOpen(true);
               }}
             >
@@ -307,25 +331,30 @@ export const App: React.FC = () => {
         </header>
 
         <div className="workspace-body" ref={workspaceBodyRef}>
-          {activeTab === 'calendar' && (
+          {(activeTab === 'calendar' || activeTab === 'weekly') && (
             <CalendarView
               events={events}
+              clock={clock}
+              mode={activeTab === 'weekly' ? 'week' : calendarMode}
+              onModeChange={handleCalendarModeChange}
               googleConnected={googleConnected}
               lastGoogleSync={settings.google.lastSyncAt}
               isSyncingGoogle={isSyncingGoogle}
               onSyncGoogle={handleSyncGoogle}
               onImportIcs={handleImportIcs}
               onExportIcs={handleExportIcs}
-              onAddEvent={(dateISO) => {
+              onAddEvent={(dateISO, startTime, endTime) => {
                 setEditingEvent(null);
                 setModalDefaultDate(dateISO || todayISO);
+                setModalDefaultStartTime(startTime);
+                setModalDefaultEndTime(endTime);
                 setModalOpen(true);
               }}
               onEditEvent={(ev) => {
                 setEditingEvent(ev);
                 setModalOpen(true);
               }}
-              onOpenAiScan={() => setActiveTab('ai-scan')}
+              onOpenAiScan={() => handleSelectTab('ai-scan')}
             />
           )}
 
@@ -368,7 +397,7 @@ export const App: React.FC = () => {
                 setEmails(updated);
               }}
               onSendDigest={handleSendOutlookDigest}
-              onOpenSettings={() => setActiveTab('settings')}
+              onOpenSettings={() => handleSelectTab('settings')}
               onSaveExtractedEvents={handleSaveBatch}
               googleConnected={googleConnected}
               onToast={showToast}
@@ -380,6 +409,7 @@ export const App: React.FC = () => {
               events={events}
               notifications={notifications}
               settings={settings}
+              clock={clock}
               outlookConnected={outlookConnected || googleConnected}
               onTriggerBriefing={handleTriggerBriefing}
               onTestDesktopNotification={async () => {
@@ -471,6 +501,8 @@ export const App: React.FC = () => {
         isOpen={modalOpen}
         initialEvent={editingEvent}
         defaultDate={modalDefaultDate}
+        defaultStartTime={modalDefaultStartTime}
+        defaultEndTime={modalDefaultEndTime}
         googleConnected={googleConnected}
         onClose={() => setModalOpen(false)}
         onSave={handleSaveEvent}

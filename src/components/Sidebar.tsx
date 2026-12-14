@@ -3,17 +3,21 @@ import {
   Bell,
   CalendarDays,
   Camera,
+  Clock,
   Mail,
   Moon,
   Settings,
   Sun,
 } from 'lucide-react';
+import { formatIndonesianShortDate } from '../lib/dateUtils';
+import { LiveClockState } from '../lib/useLiveClock';
 
-export type ActiveTab = 'calendar' | 'ai-scan' | 'outlook' | 'notifications' | 'settings';
+export type ActiveTab = 'calendar' | 'weekly' | 'ai-scan' | 'outlook' | 'notifications' | 'settings';
 
 interface SidebarProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
+  clock: LiveClockState;
   todayCount: number;
   tomorrowCount: number;
   unreadEmails: number;
@@ -28,6 +32,7 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelectTab,
+  clock,
   todayCount,
   tomorrowCount,
   unreadEmails,
@@ -62,6 +67,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>Kalender</span>
           </span>
           <span className="nav-badge neutral">{todayCount}</span>
+        </button>
+
+        <button
+          id="nav-weekly"
+          type="button"
+          className={`nav-item ${activeTab === 'weekly' ? 'active' : ''}`}
+          onClick={() => onSelectTab('weekly')}
+        >
+          <span className="nav-item-left">
+            <Clock size={17} />
+            <span>Mingguan Live</span>
+          </span>
+          <span className="nav-badge neutral">{clock.currentTimeLabel}</span>
         </button>
 
         <button
@@ -116,6 +134,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       <div className="sidebar-summary-box">
+        <div className="sidebar-live-clock" title="Tanggal & waktu lokal tersinkron otomatis">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, color: 'var(--text-primary)' }}>
+            <span className="live-pulse-dot" style={{ width: 6, height: 6 }} aria-hidden="true" />
+            {formatIndonesianShortDate(clock.todayISO)}
+          </span>
+          <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent-primary-ink)' }}>
+            {clock.currentTimeLabel}
+          </span>
+        </div>
         <div className="summary-row">
           <span className="summary-label">Agenda Hari Ini</span>
           <span className="summary-count today">{todayCount} jadwal</span>
@@ -150,7 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <div className="sidebar-footer">
-          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>v1.0 Desktop</span>
+          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>v1.3 Desktop</span>
           <button
             id="btn-toggle-theme"
             type="button"

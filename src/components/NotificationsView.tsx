@@ -16,11 +16,13 @@ import {
 } from '../../electron/shared/types';
 import { buildScheduleDigest } from '../../electron/shared/digestBuilder';
 import { formatRelativeTimeId } from '../lib/dateUtils';
+import { LiveClockState } from '../lib/useLiveClock';
 
 interface NotificationsViewProps {
   events: ScheduleEvent[];
   notifications: NotificationLogEntry[];
   settings: AppSettings;
+  clock: LiveClockState;
   outlookConnected: boolean;
   onTriggerBriefing: (kind: 'today-briefing' | 'tomorrow-briefing', sendEmail: boolean) => Promise<void>;
   onTestDesktopNotification: () => Promise<void>;
@@ -33,6 +35,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   events,
   notifications,
   settings,
+  clock,
   outlookConnected,
   onTriggerBriefing,
   onTestDesktopNotification,
@@ -43,13 +46,15 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   const [busyKind, setBusyKind] = useState<string | null>(null);
 
   const todayDigest = useMemo(
-    () => buildScheduleDigest(events, 'today-briefing', new Date(), settings.userName),
-    [events, settings.userName]
+    () => buildScheduleDigest(events, 'today-briefing', clock.now, settings.userName),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [events, clock.todayISO, settings.userName]
   );
 
   const tomorrowDigest = useMemo(
-    () => buildScheduleDigest(events, 'tomorrow-briefing', new Date(), settings.userName),
-    [events, settings.userName]
+    () => buildScheduleDigest(events, 'tomorrow-briefing', clock.now, settings.userName),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [events, clock.todayISO, settings.userName]
   );
 
   const handleTrigger = async (kind: 'today-briefing' | 'tomorrow-briefing', sendEmail: boolean) => {

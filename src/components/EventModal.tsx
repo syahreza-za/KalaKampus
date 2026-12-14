@@ -7,6 +7,8 @@ interface EventModalProps {
   isOpen: boolean;
   initialEvent?: ScheduleEvent | null;
   defaultDate?: string;
+  defaultStartTime?: string;
+  defaultEndTime?: string;
   googleConnected: boolean;
   onClose: () => void;
   onSave: (event: ScheduleEvent, syncToGoogle: boolean) => Promise<void>;
@@ -17,6 +19,8 @@ export const EventModal: React.FC<EventModalProps> = ({
   isOpen,
   initialEvent,
   defaultDate,
+  defaultStartTime,
+  defaultEndTime,
   googleConnected,
   onClose,
   onSave,
@@ -24,8 +28,8 @@ export const EventModal: React.FC<EventModalProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(defaultDate || formatLocalDateISO(new Date()));
-  const [startTime, setStartTime] = useState('08:00');
-  const [endTime, setEndTime] = useState('09:40');
+  const [startTime, setStartTime] = useState(defaultStartTime || '08:00');
+  const [endTime, setEndTime] = useState(defaultEndTime || '09:40');
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<EventCategory>('kuliah');
@@ -52,8 +56,8 @@ export const EventModal: React.FC<EventModalProps> = ({
     } else {
       setTitle('');
       setDate(defaultDate || formatLocalDateISO(new Date()));
-      setStartTime('08:00');
-      setEndTime('09:40');
+      setStartTime(defaultStartTime || '08:00');
+      setEndTime(defaultEndTime || '09:40');
       setLocation('');
       setDescription('');
       setCategory('kuliah');
@@ -62,7 +66,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       setReminderMinutes(30);
       setSyncToGoogle(googleConnected);
     }
-  }, [isOpen, initialEvent, defaultDate, googleConnected]);
+  }, [isOpen, initialEvent, defaultDate, defaultStartTime, defaultEndTime, googleConnected]);
 
   if (!isOpen) return null;
 

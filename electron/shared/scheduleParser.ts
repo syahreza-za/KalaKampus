@@ -168,6 +168,19 @@ export function parseDateExpression(raw: string, referenceDate: Date = new Date(
     }
   }
 
+  // "December 14, 2026" or "Dec 14"
+  const monthFirstMatch = trimmed.match(
+    /\b(januari|january|jan|februari|february|feb|maret|march|mar|april|apr|mei|may|juni|june|jun|juli|july|jul|agustus|august|agu|ags|aug|september|sept|sep|oktober|october|okt|oct|november|nov|desember|december|des|dec)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i
+  );
+  if (monthFirstMatch) {
+    const m = INDONESIAN_MONTHS[monthFirstMatch[1].toLowerCase()];
+    const d = Number(monthFirstMatch[2]);
+    const y = monthFirstMatch[3] ? Number(monthFirstMatch[3]) : referenceDate.getFullYear();
+    if (m && d >= 1 && d <= 31) {
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
   // Relative Indonesian words
   const lower = trimmed.toLowerCase();
   if (lower.includes('besok') || lower.includes('tomorrow')) {

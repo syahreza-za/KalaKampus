@@ -9,6 +9,7 @@ export interface NotificationDispatcher {
   onLogAdded?: (entry: NotificationLogEntry) => void;
   onEmailsUpdated?: () => void;
   onEventsUpdated?: () => void;
+  onDayChanged?: (newDateISO: string) => void;
   syncGoogleCalendar?: () => Promise<boolean>;
 }
 
@@ -19,6 +20,7 @@ export class NotificationScheduler {
   private timer?: NodeJS.Timeout;
   private lastOutlookPollMs = 0;
   private lastGoogleSyncMs = 0;
+  private lastTickDateISO = '';
   private startupNotified = false;
 
   constructor(
@@ -128,6 +130,11 @@ export class NotificationScheduler {
     const todayISO = formatLocalDateISO(now);
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
     const emitted: NotificationLogEntry[] = [];
+
+    if (this.lastTickDateISO && this.lastTickDateISO !== todayISO) {
+      this.dispatcher.onDayChanged?.(todayISO);
+    }
+    this.lastTickDateISO = todayISO;
 
     // 0. Periodic Background Google Calendar 2-Way Sync (so events added from phone notify on laptop!)
     const gcalIntervalMs = Math.max(5, settings.google.syncIntervalMinutes || 15) * 60_000;
